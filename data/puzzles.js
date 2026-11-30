@@ -634,5 +634,20 @@ const PUZZLE_SCHEDULE = {
     "easy": { "start": "la", "final": "blaze" },
     "medium": { "start": "pa", "final": "pulsate" },
     "hard": { "start": "cons", "final": "reactions" }
+  },
+  "2026-12-01": {
+    "easy": { "start": "as", "final": "cakes" },
+    "medium": { "start": "fa", "final": "flaunt" },
+    "hard": { "start": "pie", "final": "prejudice" }
+  },
+  "2026-12-02": {
+    "easy": { "start": "pa", "final": "drape" },
+    "medium": { "start": "law", "final": "swallow" },
+    "hard": { "start": "pa", "final": "tapestry" }
+  },
+  "2026-12-03": {
+    "easy": { "start": "re", "final": "craze" },
+    "medium": { "start": "ion", "final": "redoing" },
+    "hard": { "start": "is", "final": "plastering" }
   }
 };

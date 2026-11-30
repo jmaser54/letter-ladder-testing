@@ -637,5 +637,20 @@ const HINTS_SCHEDULE = {
     "easy": { "start": "la", "final": "blaze", "solution": ["la","lab","bale","blaze"] },
     "medium": { "start": "pa", "final": "pulsate", "solution": ["pa","pat","past","spate","staple","pulsate"] },
     "hard": { "start": "cons", "final": "reactions", "solution": ["cons","scone","crones","cronies","corniest","reactions"] }
+  },
+  "2026-12-01": {
+    "easy": { "start": "as", "final": "cakes", "solution": ["as","ask","sack","cakes"] },
+    "medium": { "start": "fa", "final": "flaunt", "solution": ["fa","fat","flat","fault","flaunt"] },
+    "hard": { "start": "pie", "final": "prejudice", "solution": ["pie","ripe","price","recipe","pierced","pedicure","prejudice"] }
+  },
+  "2026-12-02": {
+    "easy": { "start": "pa", "final": "drape", "solution": ["pa","ape","pear","drape"] },
+    "medium": { "start": "law", "final": "swallow", "solution": ["law","wall","allow","allows","swallow"] },
+    "hard": { "start": "pa", "final": "tapestry", "solution": ["pa","par","part","prate","patter","spatter","tapestry"] }
+  },
+  "2026-12-03": {
+    "easy": { "start": "re", "final": "craze", "solution": ["re","ear","raze","craze"] },
+    "medium": { "start": "ion", "final": "redoing", "solution": ["ion","noir","groin","ignore","redoing"] },
+    "hard": { "start": "is", "final": "plastering", "solution": ["is","tis","site","rites","priest","pastier","repaints","repasting","plastering"] }
   }
 };
