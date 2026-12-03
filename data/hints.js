@@ -652,5 +652,25 @@ const HINTS_SCHEDULE = {
     "easy": { "start": "re", "final": "craze", "solution": ["re","ear","raze","craze"] },
     "medium": { "start": "ion", "final": "redoing", "solution": ["ion","noir","groin","ignore","redoing"] },
     "hard": { "start": "is", "final": "plastering", "solution": ["is","tis","site","rites","priest","pastier","repaints","repasting","plastering"] }
+  },
+  "2026-12-04": {
+    "easy": { "start": "is", "final": "sushi", "solution": ["is","his","hiss","sushi"] },
+    "medium": { "start": "hi", "final": "faiths", "solution": ["hi","his","fish","shift","faiths"] },
+    "hard": { "start": "rice", "final": "proceeding", "solution": ["rice","nicer","cringe","cringed","receding","preceding","proceeding"] }
+  },
+  "2026-12-05": {
+    "easy": { "start": "as", "final": "roads", "solution": ["as","sad","soda","roads"] },
+    "medium": { "start": "ow", "final": "yellow", "solution": ["ow","low","yowl","lowly","yellow"] },
+    "hard": { "start": "dig", "final": "diverging", "solution": ["dig","grid","grind","riding","driving","deriving","diverging"] }
+  },
+  "2026-12-06": {
+    "easy": { "start": "as", "final": "balls", "solution": ["as","abs","slab","balls"] },
+    "medium": { "start": "per", "final": "prudent", "solution": ["per","pure","prune","punter","prudent"] },
+    "hard": { "start": "us", "final": "sturdier", "solution": ["us","use","dues","duets","duties","dustier","sturdier"] }
+  },
+  "2026-12-07": {
+    "easy": { "start": "he", "final": "holes", "solution": ["he","hoe","hose","holes"] },
+    "medium": { "start": "be", "final": "birdie", "solution": ["be","bed","bred","bride","birdie"] },
+    "hard": { "start": "see", "final": "suckered", "solution": ["see","seed","cedes","deuces","rescued","suckered"] }
   }
 };

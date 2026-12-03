@@ -649,5 +649,25 @@ const PUZZLE_SCHEDULE = {
     "easy": { "start": "re", "final": "craze" },
     "medium": { "start": "ion", "final": "redoing" },
     "hard": { "start": "is", "final": "plastering" }
+  },
+  "2026-12-04": {
+    "easy": { "start": "is", "final": "sushi" },
+    "medium": { "start": "hi", "final": "faiths" },
+    "hard": { "start": "rice", "final": "proceeding" }
+  },
+  "2026-12-05": {
+    "easy": { "start": "as", "final": "roads" },
+    "medium": { "start": "ow", "final": "yellow" },
+    "hard": { "start": "dig", "final": "diverging" }
+  },
+  "2026-12-06": {
+    "easy": { "start": "as", "final": "balls" },
+    "medium": { "start": "per", "final": "prudent" },
+    "hard": { "start": "us", "final": "sturdier" }
+  },
+  "2026-12-07": {
+    "easy": { "start": "he", "final": "holes" },
+    "medium": { "start": "be", "final": "birdie" },
+    "hard": { "start": "see", "final": "suckered" }
   }
 };
