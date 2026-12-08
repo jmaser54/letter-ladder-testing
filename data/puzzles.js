@@ -669,5 +669,15 @@ const PUZZLE_SCHEDULE = {
     "easy": { "start": "he", "final": "holes" },
     "medium": { "start": "be", "final": "birdie" },
     "hard": { "start": "see", "final": "suckered" }
+  },
+  "2026-12-08": {
+    "easy": { "start": "hi", "final": "chirp" },
+    "medium": { "start": "laird", "final": "cardinal" },
+    "hard": { "start": "can", "final": "cardinal" }
+  },
+  "2026-12-09": {
+    "easy": { "start": "la", "final": "flair" },
+    "medium": { "start": "or", "final": "sparrow" },
+    "hard": { "start": "sol", "final": "foolish" }
   }
 };

@@ -672,5 +672,15 @@ const HINTS_SCHEDULE = {
     "easy": { "start": "he", "final": "holes", "solution": ["he","hoe","hose","holes"] },
     "medium": { "start": "be", "final": "birdie", "solution": ["be","bed","bred","bride","birdie"] },
     "hard": { "start": "see", "final": "suckered", "solution": ["see","seed","cedes","deuces","rescued","suckered"] }
+  },
+  "2026-12-08": {
+    "easy": { "start": "hi", "final": "chirp", "solution": ["hi","hip","chip","chirp"] },
+    "medium": { "start": "laird", "final": "cardinal", "solution": ["laird","radial","radical","cardinal"] },
+    "hard": { "start": "can", "final": "cardinal", "solution": ["can","clan","canal","carnal","cranial","cardinal"] }
+  },
+  "2026-12-09": {
+    "easy": { "start": "la", "final": "flair", "solution": ["la","ail","fail","flair"] },
+    "medium": { "start": "or", "final": "sparrow", "solution": ["or","oar","roar","arrow","arrows","sparrow"] },
+    "hard": { "start": "sol", "final": "foolish", "solution": ["sol","solo","fools","folios","foolish"] }
   }
 };
