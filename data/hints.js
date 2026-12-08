@@ -675,12 +675,22 @@ const HINTS_SCHEDULE = {
   },
   "2026-12-08": {
     "easy": { "start": "hi", "final": "chirp", "solution": ["hi","hip","chip","chirp"] },
-    "medium": { "start": "laird", "final": "cardinal", "solution": ["laird","radial","radical","cardinal"] },
+    "medium": { "start": "his", "final": "finches", "solution": ["his","shin","chins","inches","finches"] },
     "hard": { "start": "can", "final": "cardinal", "solution": ["can","clan","canal","carnal","cranial","cardinal"] }
   },
   "2026-12-09": {
     "easy": { "start": "la", "final": "flair", "solution": ["la","ail","fail","flair"] },
-    "medium": { "start": "or", "final": "sparrow", "solution": ["or","oar","roar","arrow","arrows","sparrow"] },
-    "hard": { "start": "sol", "final": "foolish", "solution": ["sol","solo","fools","folios","foolish"] }
+    "medium": { "start": "oar", "final": "sparrow", "solution": ["oar","roar","arrow","arrows","sparrow"] },
+    "hard": { "start": "laird", "final": "cardinal", "solution": ["laird","radial","radical","cardinal"] }
+  },
+  "2026-12-10": {
+    "easy": { "start": "if", "final": "finer", "solution": ["if","fir","fire","finer"] },
+    "medium": { "start": "sea", "final": "servant", "solution": ["sea","vase","raves","starve","servant"] },
+    "hard": { "start": "cot", "final": "coronate", "solution": ["cot","coat","actor","carton","enactor","coronate"] }
+  },
+  "2026-12-11": {
+    "easy": { "start": "in", "final": "drink", "solution": ["in","ink","rink","drink"] },
+    "medium": { "start": "tab", "final": "bayonet", "solution": ["tab","boat","baton","botany","bayonet"] },
+    "hard": { "start": "quip", "final": "equipped", "solution": ["quip","pique","piqued","quipped","equipped"] }
   }
 };

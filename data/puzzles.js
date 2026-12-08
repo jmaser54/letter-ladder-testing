@@ -672,12 +672,22 @@ const PUZZLE_SCHEDULE = {
   },
   "2026-12-08": {
     "easy": { "start": "hi", "final": "chirp" },
-    "medium": { "start": "laird", "final": "cardinal" },
+    "medium": { "start": "his", "final": "finches" },
     "hard": { "start": "can", "final": "cardinal" }
   },
   "2026-12-09": {
     "easy": { "start": "la", "final": "flair" },
-    "medium": { "start": "or", "final": "sparrow" },
-    "hard": { "start": "sol", "final": "foolish" }
+    "medium": { "start": "oar", "final": "sparrow" },
+    "hard": { "start": "laird", "final": "cardinal" }
+  },
+  "2026-12-10": {
+    "easy": { "start": "if", "final": "finer" },
+    "medium": { "start": "sea", "final": "servant" },
+    "hard": { "start": "cot", "final": "coronate" }
+  },
+  "2026-12-11": {
+    "easy": { "start": "in", "final": "drink" },
+    "medium": { "start": "tab", "final": "bayonet" },
+    "hard": { "start": "quip", "final": "equipped" }
   }
 };
