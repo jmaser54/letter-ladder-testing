@@ -689,5 +689,30 @@ const PUZZLE_SCHEDULE = {
     "easy": { "start": "in", "final": "drink" },
     "medium": { "start": "tab", "final": "bayonet" },
     "hard": { "start": "quip", "final": "equipped" }
+  },
+  "2026-12-12": {
+    "easy": { "start": "as", "final": "bands" },
+    "medium": { "start": "rob", "final": "bonkers" },
+    "hard": { "start": "some", "final": "mongrels" }
+  },
+  "2026-12-13": {
+    "easy": { "start": "or", "final": "score" },
+    "medium": { "start": "sag", "final": "ageless" },
+    "hard": { "start": "arc", "final": "scrapple" }
+  },
+  "2026-12-14": {
+    "easy": { "start": "in", "final": "inane" },
+    "medium": { "start": "is", "final": "unwise" },
+    "hard": { "start": "sol", "final": "foolish" }
+  },
+  "2026-12-15": {
+    "easy": { "start": "lug", "final": "glumly" },
+    "medium": { "start": "lye", "final": "venally" },
+    "hard": { "start": "van", "final": "invader" }
+  },
+  "2026-12-16": {
+    "easy": { "start": "rip", "final": "crispy" },
+    "medium": { "start": "rips", "final": "crispier" },
+    "hard": { "start": "sips", "final": "crispiest" }
   }
 };

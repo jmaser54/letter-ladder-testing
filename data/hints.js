@@ -692,5 +692,30 @@ const HINTS_SCHEDULE = {
     "easy": { "start": "in", "final": "drink", "solution": ["in","ink","rink","drink"] },
     "medium": { "start": "tab", "final": "bayonet", "solution": ["tab","boat","baton","botany","bayonet"] },
     "hard": { "start": "quip", "final": "equipped", "solution": ["quip","pique","piqued","quipped","equipped"] }
+  },
+  "2026-12-12": {
+    "easy": { "start": "as", "final": "bands", "solution": ["as","abs","bans","bands"] },
+    "medium": { "start": "rob", "final": "bonkers", "solution": ["rob","bore","broke","broken","bonkers"] },
+    "hard": { "start": "some", "final": "mongrels", "solution": ["some","omens","gnomes","mongers","mongrels"] }
+  },
+  "2026-12-13": {
+    "easy": { "start": "or", "final": "score", "solution": ["or","ore","rose","score"] },
+    "medium": { "start": "sag", "final": "ageless", "solution": ["sag","sage","gales","eagles","ageless"] },
+    "hard": { "start": "arc", "final": "scrapple", "solution": ["arc","carp","recap","parcel","scalper","scrapple"] }
+  },
+  "2026-12-14": {
+    "easy": { "start": "in", "final": "inane", "solution": ["in","inn","nine","inane"] },
+    "medium": { "start": "is", "final": "unwise", "solution": ["is","sin","wins","swine","unwise"] },
+    "hard": { "start": "sol", "final": "foolish", "solution": ["sol","solo","fools","folios","foolish"] }
+  },
+  "2026-12-15": {
+    "easy": { "start": "lug", "final": "glumly", "solution": ["lug","gull","gully","glumly"] },
+    "medium": { "start": "lye", "final": "venally", "solution": ["lye","yell","alley","valley","venally"] },
+    "hard": { "start": "van", "final": "invader", "solution": ["van","vain","naive","ravine","invader"] }
+  },
+  "2026-12-16": {
+    "easy": { "start": "rip", "final": "crispy", "solution": ["rip","rips","crisp","crispy"] },
+    "medium": { "start": "rips", "final": "crispier", "solution": ["rips","spire","prices","spicier","crispier"] },
+    "hard": { "start": "sips", "final": "crispiest", "solution": ["sips","spies","spices","septics","spiciest","crispiest"] }
   }
 };
