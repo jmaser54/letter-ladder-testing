@@ -717,5 +717,30 @@ const HINTS_SCHEDULE = {
     "easy": { "start": "rip", "final": "crispy", "solution": ["rip","rips","crisp","crispy"] },
     "medium": { "start": "rips", "final": "crispier", "solution": ["rips","spire","prices","spicier","crispier"] },
     "hard": { "start": "sips", "final": "crispiest", "solution": ["sips","spies","spices","septics","spiciest","crispiest"] }
+  },
+  "2026-12-17": {
+    "easy": { "start": "so", "final": "goods", "solution": ["so","sod","dogs","goods"] },
+    "medium": { "start": "up", "final": "pulpit", "solution": ["up","pup","pulp","pupil","pulpit"] },
+    "hard": { "start": "nine", "final": "incessant", "solution": ["nine","inane","sienna","canines","instance","incessant"] }
+  },
+  "2026-12-18": {
+    "easy": { "start": "re", "final": "nurse", "solution": ["re","rue","rune","nurse"] },
+    "medium": { "start": "so", "final": "poison", "solution": ["so","son","soon","spoon","poison"] },
+    "hard": { "start": "nose", "final": "antidotes", "solution": ["nose","stone","atones","donates","sedation","antidotes"] }
+  },
+  "2026-12-19": {
+    "easy": { "start": "be", "final": "beret", "solution": ["be","bee","beer","beret"] },
+    "medium": { "start": "ale", "final": "wrangle", "solution": ["ale","real","lager","angler","wrangle"] },
+    "hard": { "start": "port", "final": "posterior", "solution": ["port","trope","porter","reports","sportier","posterior"] }
+  },
+  "2026-12-20": {
+    "easy": { "start": "pi", "final": "print", "solution": ["pi","nip","pint","print"] },
+    "medium": { "start": "do", "final": "copied", "solution": ["do","cod","code","coped","copied"] },
+    "hard": { "start": "drape", "final": "replicated", "solution": ["drape","depart","predate","carpeted","predicate","replicated"] }
+  },
+  "2026-12-21": {
+    "easy": { "start": "we", "final": "tweed", "solution": ["we","ewe","weed","tweed"] },
+    "medium": { "start": "bi", "final": "gerbil", "solution": ["bi","big","glib","bilge","gerbil"] },
+    "hard": { "start": "sat", "final": "watchers", "solution": ["sat","hats","chats","swatch","watches","watchers"] }
   }
 };

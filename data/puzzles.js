@@ -714,5 +714,30 @@ const PUZZLE_SCHEDULE = {
     "easy": { "start": "rip", "final": "crispy" },
     "medium": { "start": "rips", "final": "crispier" },
     "hard": { "start": "sips", "final": "crispiest" }
+  },
+  "2026-12-17": {
+    "easy": { "start": "so", "final": "goods" },
+    "medium": { "start": "up", "final": "pulpit" },
+    "hard": { "start": "nine", "final": "incessant" }
+  },
+  "2026-12-18": {
+    "easy": { "start": "re", "final": "nurse" },
+    "medium": { "start": "so", "final": "poison" },
+    "hard": { "start": "nose", "final": "antidotes" }
+  },
+  "2026-12-19": {
+    "easy": { "start": "be", "final": "beret" },
+    "medium": { "start": "ale", "final": "wrangle" },
+    "hard": { "start": "port", "final": "posterior" }
+  },
+  "2026-12-20": {
+    "easy": { "start": "pi", "final": "print" },
+    "medium": { "start": "do", "final": "copied" },
+    "hard": { "start": "drape", "final": "replicated" }
+  },
+  "2026-12-21": {
+    "easy": { "start": "we", "final": "tweed" },
+    "medium": { "start": "bi", "final": "gerbil" },
+    "hard": { "start": "sat", "final": "watchers" }
   }
 };
