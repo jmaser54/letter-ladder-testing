@@ -55,7 +55,7 @@ module.exports = run('Static pages', [
   ['homepage static HTML has the heading, intro and "Missed a day?" link', async () => {
     const html = raw('index.html');
     assertEqual(html.includes('<h1 class="brand">Letter Ladder</h1>'), true, 'heading');
-    assertEqual(html.includes('Add one letter, scramble to a new word, climb to the top.'), true, 'intro');
+    assertEqual(html.includes('<p class="landing-intro">Add one letter, scramble to a new word, climb to the top</p>'), true, 'intro');
     assertEqual(html.includes('<a href="past-puzzles.html" class="past-puzzles-link" id="past-puzzles-link">Missed a day? Play <span id="past-puzzles-count"></span>past puzzles here</a>'), true, 'past puzzles link');
   }],
   ['Open Graph / Twitter tags are in the head of the homepage, How to Play, About and game pages', async () => {
@@ -91,7 +91,7 @@ module.exports = run('Static pages', [
       });
       const label = `${device || 'desktop'}${r.attr ? ' with attribution' : ''}`;
       const past = Object.keys(sched.S).filter(k => k < now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })).reduce((n, k) => n + Object.keys(sched.S[k]).length, 0);
-      assertEqual([r.text, r.href, r.line, r.border, r.intro], [`Missed a day? Play ${past} past puzzles here`, 'past-puzzles.html', 'none', 'none', 'Add one letter, scramble to a new word, climb to the top.'], `text on ${label}`);
+      assertEqual([r.text, r.href, r.line, r.border, r.intro], [`Missed a day? Play ${past} past puzzles here`, 'past-puzzles.html', 'none', 'none', 'Add one letter, scramble to a new word, climb to the top'], `text on ${label}`);
       for(let i = 1; i < r.order.length; i++){
         if(i === 4 && !r.attr) continue; // empty attribution has no height
         const prev = i === 5 && !r.attr ? 3 : i - 1;
@@ -103,14 +103,14 @@ module.exports = run('Static pages', [
       await ctx.close();
     }
   }],
-  ['homepage: tagline is bold; signed-in streak line sits between Play and the date', async ({ browser, base }) => {
+  ['homepage: tagline is not bold; signed-in streak line sits between Play and the date', async ({ browser, base }) => {
     for(const device of [false, 'iPhone 13']){
       const { ctx, page } = await newPage(browser, { fake: { user: { uid: 'u1', isAnonymous: false } , docs: { 'players/u1': { username: 'Jeff' } } }, localStorage: { 'letterladder:accountUsername': 'Jeff', 'letterladder:howToPlaySeen': '1' }, mobile: device, now: NOW });
       await page.goto(base + '/index.html'); await page.waitForTimeout(800);
       await page.evaluate(() => { document.getElementById('play-streak').textContent = '🔥 5 day streak'; });
       const r = await page.evaluate(() => { const b = s => document.querySelector(s).getBoundingClientRect();
         return { weight: getComputedStyle(document.querySelector('.landing-intro')).fontWeight, play: [b('#play-buttons').top, b('#play-buttons').bottom], streak: [b('#play-streak').top, b('#play-streak').bottom], date: b('#play-date').top }; });
-      assertEqual(r.weight, '700', 'tagline bold');
+      assertEqual(r.weight, '400', 'tagline not bold');
       assertEqual([r.streak[0] >= r.play[1] + 10, r.date >= r.streak[1]], [true, true], `streak below Play, above the date (${device || 'desktop'}): ${JSON.stringify(r)}`);
       await ctx.close();
     }
