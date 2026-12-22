@@ -739,5 +739,25 @@ const PUZZLE_SCHEDULE = {
     "easy": { "start": "we", "final": "tweed" },
     "medium": { "start": "bi", "final": "gerbil" },
     "hard": { "start": "sat", "final": "watchers" }
+  },
+  "2026-12-22": {
+    "easy": { "start": "or", "final": "armor" },
+    "medium": { "start": "set", "final": "armrest" },
+    "hard": { "start": "vie", "final": "bloviate" }
+  },
+  "2026-12-23": {
+    "easy": { "start": "us", "final": "surge" },
+    "medium": { "start": "is", "final": "tissue" },
+    "hard": { "start": "sets", "final": "sportiest" }
+  },
+  "2026-12-24": {
+    "easy": { "start": "at", "final": "party" },
+    "medium": { "start": "eve", "final": "resolve" },
+    "hard": { "start": "grinch", "final": "chaptering" }
+  },
+  "2026-12-25": {
+    "easy": { "start": "at", "final": "tarot" },
+    "medium": { "start": "eve", "final": "eleven" },
+    "hard": { "start": "see", "final": "persevering" }
   }
 };

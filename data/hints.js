@@ -742,5 +742,25 @@ const HINTS_SCHEDULE = {
     "easy": { "start": "we", "final": "tweed", "solution": ["we","ewe","weed","tweed"] },
     "medium": { "start": "bi", "final": "gerbil", "solution": ["bi","big","glib","bilge","gerbil"] },
     "hard": { "start": "sat", "final": "watchers", "solution": ["sat","hats","chats","swatch","watches","watchers"] }
+  },
+  "2026-12-22": {
+    "easy": { "start": "or", "final": "armor", "solution": ["or","oar","roam","armor"] },
+    "medium": { "start": "set", "final": "armrest", "solution": ["set","rest","stare","master","armrest"] },
+    "hard": { "start": "vie", "final": "bloviate", "solution": ["vie","veil","olive","violet","violate","bloviate"] }
+  },
+  "2026-12-23": {
+    "easy": { "start": "us", "final": "surge", "solution": ["us","sue","rues","surge"] },
+    "medium": { "start": "is", "final": "tissue", "solution": ["is","sit","suit","suite","tissue"] },
+    "hard": { "start": "sets", "final": "sportiest", "solution": ["sets","rests","stores","posters","protests","sportiest"] }
+  },
+  "2026-12-24": {
+    "easy": { "start": "at", "final": "party", "solution": ["at","rat","tray","party"] },
+    "medium": { "start": "eve", "final": "resolve", "solution": ["eve","ever","sever","levers","resolve"] },
+    "hard": { "start": "grinch", "final": "chaptering", "solution": ["grinch","arching","reaching","preaching","chaptering"] }
+  },
+  "2026-12-25": {
+    "easy": { "start": "at", "final": "tarot", "solution": ["at","rat","tart","tarot"] },
+    "medium": { "start": "eve", "final": "eleven", "solution": ["eve","even","elven","eleven"] },
+    "hard": { "start": "see", "final": "persevering", "solution": ["see","seen","seven","nerves","inverse","severing","reversing","preserving","persevering"] }
   }
 };
