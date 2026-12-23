@@ -98,7 +98,7 @@ module.exports = run('Static pages', [
         assertEqual(r.order[i][0] >= r.order[prev][1] + (i >= 4 ? 12 : -1), true, `${['logo', 'tagline', 'Play', 'note', 'demo ladders', 'missed-a-day', 'footer'][i]} sits below the previous item${i >= 4 ? ' with clear space' : ''} (${label}): ${JSON.stringify(r.order)}`);
       }
       const narrow = (await page.evaluate(() => innerWidth)) <= 400;
-      assertEqual(r.logo, [narrow ? 48 : 56, narrow ? 48 : 56, '50%'], `logo size (${label})`);
+      assertEqual(r.logo, [narrow ? 96 : 112, narrow ? 96 : 112, '50%'], `logo size (${label})`);
       assertEqual(r.ladders, ['As Say Easy Years', 'Mid Dime Mimed Medium Dummies', 'Had Hard _ _ Trashed Thrashed'], `demo ladders unchanged (${label})`);
       await ctx.close();
     }
