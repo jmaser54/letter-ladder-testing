@@ -171,6 +171,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     gap: 12px;
     width: 100%;
     max-width: 229px;
+    margin-top: auto;
   }
   .play-btn-full{
     width: 100%;
@@ -193,8 +194,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     text-decoration: none; touch-action: manipulation; /* no underline on the landing page */
   }
   .past-puzzles-link:hover{ color: var(--amber); }
-  /* Tagline sits directly under the logo, above Play (and above the streak line when there is one). */
-  .landing-intro{ color: var(--ink); font-size: 1rem; font-weight: 400; text-align: center; margin: 0 0 18px; }
+  /* Tagline sits under the logo, above Play (and above the streak line when there is one).
+     Spare height in .landing-body is shared equally by four auto margins - logo→tagline,
+     tagline→Play, Play→date and below the date/attribution - so it never collects as one gap
+     above the demo ladders. The logo itself doesn't move; the fixed sizes are the minimum gaps. */
+  .landing-intro{ color: var(--ink); font-size: 1rem; font-weight: 400; text-align: center; margin: auto 0 18px; }
   .play-date{
     color: var(--ink-dim);
     font-family: 'Inter', system-ui, sans-serif;
@@ -202,7 +206,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     font-weight: 700;
     letter-spacing: 0.02em;
     text-align: center;
-    margin-top: 12px;
+    margin-top: auto;
+    padding-top: 12px;
   }
   .play-date-attribution{
     color: var(--ink-dim);
@@ -211,6 +216,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     font-style: italic;
     text-align: center;
     margin-top: 4px;
+    margin-bottom: auto;
   }
 
   /* How to Play overlay — identical structure to index.html */
