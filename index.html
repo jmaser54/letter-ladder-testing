@@ -142,7 +142,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     flex-direction: column;
     align-items: center;
     padding-top: 24px;
-    padding-bottom: 22px;
+    padding-bottom: 7px; /* + the demo panel's 6px margin and 15px padding = 28px above the demo ladders */
   }
   .brand-logo{
     width: 56px;
@@ -150,7 +150,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     border-radius: 50%;
     flex-shrink: 0;
     display: block;
-    margin-bottom: 12px;
+    margin-bottom: 19px;
   }
   .play-streak{
     font-family: 'Fraunces', serif;
@@ -197,8 +197,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   /* Tagline sits under the logo, above Play (and above the streak line when there is one).
      Spare height in .landing-body is shared equally by four auto margins - logo→tagline,
      tagline→Play, Play→date and below the date/attribution - so it never collects as one gap
-     above the demo ladders. The logo itself doesn't move; the fixed sizes are the minimum gaps. */
-  .landing-intro{ color: var(--ink); font-size: 1rem; font-weight: 400; text-align: center; margin: auto 0 18px; }
+     above the demo ladders. The logo itself doesn't move. Minimum gaps (when there is no spare
+     height, e.g. most phones): 19px / 19px / 19px / 28px - same total as before, so nothing
+     above or below this block moves. */
+  .landing-intro{ color: var(--ink); font-size: 1rem; font-weight: 400; text-align: center; margin: auto 0 19px; }
   .play-date{
     color: var(--ink-dim);
     font-family: 'Inter', system-ui, sans-serif;
@@ -207,7 +209,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     letter-spacing: 0.02em;
     text-align: center;
     margin-top: auto;
-    padding-top: 12px;
+    padding-top: 19px;
   }
   .play-date-attribution{
     color: var(--ink-dim);
@@ -333,7 +335,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     .brand-row{ font-size: 1.55rem; }
     .brand-logo{ width: 48px; height: 48px; }
     .landing-body{ padding-top: 32px; }
-    .brand-logo{ margin-bottom: 12px; }
+    .brand-logo{ margin-bottom: 19px; }
   }
 </style>
 </head>
