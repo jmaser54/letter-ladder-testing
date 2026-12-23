@@ -76,7 +76,7 @@ module.exports = run('Static pages', [
       await ctx.close();
     }
   }],
-  ['homepage: logo → tagline → Play → date → note → demo ladders → "Missed a day?" → footer (no underline, live count)', async ({ browser, base }) => {
+  ['homepage: logo → tagline → Play → note → demo ladders → "Missed a day?" → footer (no underline, live count)', async ({ browser, base }) => {
     for(const [device, now] of [[false, NOW], ['Pixel 7', NOW], ['iPhone SE', NOW], [false, new Date('2026-11-04T12:00:00-05:00')], ['iPhone 13', new Date('2026-09-08T12:00:00-04:00')], ['Pixel 7', new Date('2026-10-01T12:00:00-04:00')], ['iPhone 13', new Date('2026-09-29T12:00:00-04:00')]]){
       const { ctx, page } = await newPage(browser, { fake: { user: null }, mobile: device, now });
       await page.goto(base + '/index.html'); await page.waitForTimeout(600);
@@ -87,15 +87,15 @@ module.exports = run('Static pages', [
           attr: document.getElementById('play-date-attribution').textContent, intro: document.querySelector('.landing-intro').textContent,
           logo: [Math.round(box('.brand-logo').width), Math.round(box('.brand-logo').height), getComputedStyle(document.querySelector('.brand-logo')).borderRadius],
           ladders: [...document.querySelectorAll('.example-ladder')].map(l => [...l.querySelectorAll('.ex-rung')].map(r => r.textContent.trim() || '_').join(' ')),
-          order: ['.brand-logo', '.landing-intro', '#play-buttons', '#play-date', '#play-date-attribution', '.example-ladders-panel', '#past-puzzles-link', 'footer'].map(s => [Math.round(box(s).top), Math.round(box(s).bottom)]) };
+          order: ['.brand-logo', '.landing-intro', '#play-buttons', '#play-date-attribution', '.example-ladders-panel', '#past-puzzles-link', 'footer'].map(s => [Math.round(box(s).top), Math.round(box(s).bottom)]) };
       });
       const label = `${device || 'desktop'}${r.attr ? ' with attribution' : ''}`;
       const past = Object.keys(sched.S).filter(k => k < now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })).reduce((n, k) => n + Object.keys(sched.S[k]).length, 0);
       assertEqual([r.text, r.href, r.line, r.border, r.intro], [`Missed a day? Play ${past} past puzzles here`, 'past-puzzles.html', 'none', 'none', 'Add one letter, scramble to a new word, climb to the top'], `text on ${label}`);
       for(let i = 1; i < r.order.length; i++){
-        if(i === 4 && !r.attr) continue; // empty attribution has no height
-        const prev = i === 5 && !r.attr ? 3 : i - 1;
-        assertEqual(r.order[i][0] >= r.order[prev][1] + (i >= 5 ? 12 : -1), true, `${['logo', 'tagline', 'Play', 'date', 'note', 'demo ladders', 'missed-a-day', 'footer'][i]} sits below the previous item${i >= 5 ? ' with clear space' : ''} (${label}): ${JSON.stringify(r.order)}`);
+        if(i === 3 && !r.attr) continue; // empty attribution has no height
+        const prev = i === 4 && !r.attr ? 2 : i - 1;
+        assertEqual(r.order[i][0] >= r.order[prev][1] + (i >= 4 ? 12 : -1), true, `${['logo', 'tagline', 'Play', 'note', 'demo ladders', 'missed-a-day', 'footer'][i]} sits below the previous item${i >= 4 ? ' with clear space' : ''} (${label}): ${JSON.stringify(r.order)}`);
       }
       const narrow = (await page.evaluate(() => innerWidth)) <= 400;
       assertEqual(r.logo, [narrow ? 48 : 56, narrow ? 48 : 56, '50%'], `logo size (${label})`);
@@ -103,15 +103,16 @@ module.exports = run('Static pages', [
       await ctx.close();
     }
   }],
-  ['homepage: tagline is not bold; signed-in streak line sits between Play and the date', async ({ browser, base }) => {
+  ['homepage: tagline is not bold; signed-in streak line sits below Play; no date shown', async ({ browser, base }) => {
     for(const device of [false, 'iPhone 13']){
       const { ctx, page } = await newPage(browser, { fake: { user: { uid: 'u1', isAnonymous: false } , docs: { 'players/u1': { username: 'Jeff' } } }, localStorage: { 'letterladder:accountUsername': 'Jeff', 'letterladder:howToPlaySeen': '1' }, mobile: device, now: NOW });
       await page.goto(base + '/index.html'); await page.waitForTimeout(800);
       await page.evaluate(() => { document.getElementById('play-streak').textContent = '🔥 5 day streak'; });
       const r = await page.evaluate(() => { const b = s => document.querySelector(s).getBoundingClientRect();
-        return { weight: getComputedStyle(document.querySelector('.landing-intro')).fontWeight, play: [b('#play-buttons').top, b('#play-buttons').bottom], streak: [b('#play-streak').top, b('#play-streak').bottom], date: b('#play-date').top }; });
+        return { weight: getComputedStyle(document.querySelector('.landing-intro')).fontWeight, play: [b('#play-buttons').top, b('#play-buttons').bottom], streak: [b('#play-streak').top, b('#play-streak').bottom], date: !!document.getElementById('play-date'), bg: [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).backgroundImage] }; });
       assertEqual(r.weight, '400', 'tagline not bold');
-      assertEqual([r.streak[0] >= r.play[1] + 10, r.date >= r.streak[1]], [true, true], `streak below Play, above the date (${device || 'desktop'}): ${JSON.stringify(r)}`);
+      assertEqual([r.streak[0] >= r.play[1] + 10, r.date], [true, false], `streak below Play, no date (${device || 'desktop'}): ${JSON.stringify(r)}`);
+      assertEqual(r.bg, ['rgb(27, 42, 65)', 'rgb(27, 42, 65)', 'none'], 'one flat background colour');
       await ctx.close();
     }
   }],

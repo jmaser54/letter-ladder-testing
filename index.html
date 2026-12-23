@@ -50,9 +50,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   }
   *{box-sizing:border-box;}
   html, body{ height: 100%; }
+  html{ background: var(--bg); }
   body{
     margin:0;
-    background: radial-gradient(120% 140% at 50% -10%, #24384F 0%, #1B2A41 55%, #142132 100%);
+    background: var(--bg); /* one flat colour, so no band at the bottom */
     color: var(--ink);
     font-family: 'Inter', system-ui, sans-serif;
   }
@@ -141,8 +142,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding-top: 24px;
-    padding-bottom: 7px; /* + the demo panel's 6px margin and 15px padding = 28px above the demo ladders */
+    padding-top: 36px;
+    padding-bottom: 33px; /* + the demo panel's 6px margin and 15px padding above the demo ladders */
   }
   .brand-logo{
     width: 56px;
@@ -150,7 +151,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     border-radius: 50%;
     flex-shrink: 0;
     display: block;
-    margin-bottom: 19px;
+    margin-bottom: 14px;
   }
   .play-streak{
     font-family: 'Fraunces', serif;
@@ -171,7 +172,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     gap: 12px;
     width: 100%;
     max-width: 229px;
-    margin-top: auto;
   }
   .play-btn-full{
     width: 100%;
@@ -194,32 +194,21 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     text-decoration: none; touch-action: manipulation; /* no underline on the landing page */
   }
   .past-puzzles-link:hover{ color: var(--amber); }
-  /* Tagline sits under the logo, above Play (and above the streak line when there is one).
-     Spare height in .landing-body is shared equally by four auto margins - logo→tagline,
-     tagline→Play, Play→date and below the date/attribution - so it never collects as one gap
-     above the demo ladders. The logo itself doesn't move. Minimum gaps (when there is no spare
-     height, e.g. most phones): 19px / 19px / 19px / 28px - same total as before, so nothing
-     above or below this block moves. */
-  .landing-intro{ color: var(--ink); font-size: 1rem; font-weight: 400; text-align: center; margin: auto 0 19px; }
-  .play-date{
-    color: var(--ink-dim);
-    font-family: 'Inter', system-ui, sans-serif;
-    font-size: 0.92rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    text-align: center;
-    margin-top: auto;
-    padding-top: 19px;
-  }
+  /* Logo + tagline read as one unit, Play gets room on both sides, then the demo ladders.
+     Spare height is shared by three spacers (above the logo, above Play, below Play) in a
+     3 : 2 : 3 ratio, so tall screens stay balanced. */
+  .landing-intro{ color: var(--ink); font-size: 1rem; font-weight: 400; text-align: center; margin: 0; }
+  .landing-body::before, .landing-body::after{ content: ''; flex: 3 0 0px; }
+  .landing-body::after{ order: 1; }
+  .play-gap{ flex: 2 0 30px; }
   .play-date-attribution{
     color: var(--ink-dim);
     font-size: 0.94rem;  /* 0.88rem × 1.07 — 7% larger */
     font-family: 'Fraunces', serif;
     font-style: italic;
     text-align: center;
-    margin-top: 4px;
-    margin-bottom: auto;
   }
+  .play-date-attribution:not(:empty){ margin: 14px 0 -17px; }
 
   /* How to Play overlay — identical structure to index.html */
   .howto-overlay{
@@ -334,8 +323,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   @media(max-width:400px){
     .brand-row{ font-size: 1.55rem; }
     .brand-logo{ width: 48px; height: 48px; }
-    .landing-body{ padding-top: 32px; }
-    .brand-logo{ margin-bottom: 19px; }
+    .landing-body{ padding-top: 41px; }
   }
 </style>
 </head>
@@ -359,11 +347,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   <main class="landing-body">
     <img src="og-image.png" alt="" class="brand-logo">
     <p class="landing-intro">Add one letter, scramble to a new word, climb to the top</p>
+    <div class="play-gap" aria-hidden="true"></div>
     <div class="play-buttons" id="play-buttons">
       <button type="button" class="btn-primary play-btn-full" id="play-btn-initial">Play</button>
     </div>
     <div class="play-streak" id="play-streak"></div>
-    <div class="play-date" id="play-date"></div>
     <div class="play-date-attribution" id="play-date-attribution"></div>
   </main>
 
@@ -449,15 +437,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   // ── date display ───────────────────────────────────────────────────────────
   function easternDate(){
-    // Always use US Eastern time so the displayed date and puzzle match ET midnight
+    // Always use US Eastern time so the daily puzzle and attribution match ET midnight
     const d = new Date();
     return new Date(d.toLocaleString('en-US', { timeZone: 'America/New_York' }));
   }
-  function todayFormatted(){
-    const d = easternDate();
-    return d.toLocaleDateString('en-US', { month:'long', day:'numeric', year:'numeric' });
-  }
-  document.getElementById('play-date').textContent = todayFormatted();
 
   // Date-specific attributions — keyed by YYYY-MM-DD
   const DATE_ATTRIBUTIONS = {
