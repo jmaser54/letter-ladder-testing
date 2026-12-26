@@ -762,5 +762,20 @@ const HINTS_SCHEDULE = {
     "easy": { "start": "at", "final": "tarot", "solution": ["at","rat","tart","tarot"] },
     "medium": { "start": "eve", "final": "eleven", "solution": ["eve","even","elven","eleven"] },
     "hard": { "start": "see", "final": "persevering", "solution": ["see","seen","seven","nerves","inverse","severing","reversing","preserving","persevering"] }
+  },
+  "2026-12-26": {
+    "easy": { "start": "on", "final": "pound", "solution": ["on","nod","pond","pound"] },
+    "medium": { "start": "sis", "final": "surmise", "solution": ["sis","sirs","sires","remiss","surmise"] },
+    "hard": { "start": "toss", "final": "consults", "solution": ["toss","costs","scouts","locusts","consults"] }
+  },
+  "2026-12-27": {
+    "easy": { "start": "as", "final": "soaps", "solution": ["as","sap","pass","soaps"] },
+    "medium": { "start": "ale", "final": "lantern", "solution": ["ale","real","later","antler","lantern"] },
+    "hard": { "start": "mire", "final": "impervious", "solution": ["mire","prime","mopier","improve","improves","improvise","impervious"] }
+  },
+  "2026-12-28": {
+    "easy": { "start": "it", "final": "piste", "solution": ["it","sit","site","piste"] },
+    "medium": { "start": "ski", "final": "sticker", "solution": ["ski","risk","skirt","strike","sticker"] },
+    "hard": { "start": "rag", "final": "staggered", "solution": ["rag","grad","drags","grades","greased","restaged","staggered"] }
   }
 };

@@ -759,5 +759,20 @@ const PUZZLE_SCHEDULE = {
     "easy": { "start": "at", "final": "tarot" },
     "medium": { "start": "eve", "final": "eleven" },
     "hard": { "start": "see", "final": "persevering" }
+  },
+  "2026-12-26": {
+    "easy": { "start": "on", "final": "pound" },
+    "medium": { "start": "sis", "final": "surmise" },
+    "hard": { "start": "toss", "final": "consults" }
+  },
+  "2026-12-27": {
+    "easy": { "start": "as", "final": "soaps" },
+    "medium": { "start": "ale", "final": "lantern" },
+    "hard": { "start": "mire", "final": "impervious" }
+  },
+  "2026-12-28": {
+    "easy": { "start": "it", "final": "piste" },
+    "medium": { "start": "ski", "final": "sticker" },
+    "hard": { "start": "rag", "final": "staggered" }
   }
 };
