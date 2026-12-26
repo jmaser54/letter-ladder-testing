@@ -3114,21 +3114,42 @@ let ladderCelebrationActive = false;
 // until the modal is closed.
 const SHARE_MODAL_DELAY_MS = 1200;
 const SHARE_MODAL_AFTER_CLIMB_MS = 1200;
-let shareModalPendingTier = null; // solved, but its modal hasn't opened yet
+// The one automatic opening still to come: which puzzle it belongs to and its
+// timer. Leaving that puzzle cancels it for good (cancelPendingShareModal), so
+// it can never open over the next one; "Share results" still opens it by hand.
+let shareModalPendingTier = null;
+let shareModalTimer = null;
 let summitBannerAfterModal = null;
 function scheduleShareModal(tier){
+  clearTimeout(shareModalTimer);
   shareModalPendingTier = tier;
-  setTimeout(() => {
+  shareModalTimer = setTimeout(() => {
     // A climb started by this win is running by now; it opens the modal itself.
     if(!ladderCelebrationActive) openPendingShareModal();
   }, SHARE_MODAL_DELAY_MS);
 }
 function openPendingShareModal(){
-  if(shareModalPendingTier) showShareModal(shareModalPendingTier);
+  const tier = shareModalPendingTier;
+  if(!tier) return;
+  // Only over the finished puzzle it belongs to (not if it was cleared to replay).
+  if(tier === activeTier && isTierComplete(tier)) showShareModal(tier);
+  else cancelPendingShareModal();
 }
+function cancelPendingShareModal(){
+  clearTimeout(shareModalTimer);
+  shareModalPendingTier = null;
+  // The "completed all three" banner was waiting for that modal to close.
+  if(summitBannerAfterModal && !document.querySelector('.sm-scrim')){
+    const show = summitBannerAfterModal; summitBannerAfterModal = null; show();
+  }
+}
+// Going to another page counts as leaving too: the browser can bring this page
+// back with its timers still running (Back button).
+window.addEventListener('pagehide', cancelPendingShareModal);
 function showShareModal(tier){
   tier = tier || activeTier;
   if(isArchiveMode || document.querySelector('.sm-scrim') || !getTodaysPuzzle(tier)) return;
+  clearTimeout(shareModalTimer);
   shareModalPendingTier = null; // also when opened by hand ("Share results"), so it never opens twice
   const data = shareCardData(tier);
   const nextTier = { easy: 'medium', medium: 'hard' }[tier];
@@ -3602,7 +3623,7 @@ function finishLadderClimb(){
   if(isArchiveMode) return;
   if(shareModalPendingTier){
     summitBannerAfterModal = () => showSummitBanner();
-    setTimeout(openPendingShareModal, SHARE_MODAL_AFTER_CLIMB_MS);
+    shareModalTimer = setTimeout(openPendingShareModal, SHARE_MODAL_AFTER_CLIMB_MS);
   } else if(document.querySelector('.sm-scrim')){
     // Opened by hand during the climb: the banner shows once it is closed.
     summitBannerAfterModal = () => showSummitBanner();
@@ -4530,7 +4551,7 @@ function render(focusInput = false, pendingErrors = null){
 function switchToTier(newTier){
   const previousTier = activeTier;
   activeTier = newTier;
-  if(previousTier !== activeTier) pauseTimer(previousTier);
+  if(previousTier !== activeTier){ pauseTimer(previousTier); cancelPendingShareModal(); }
   localStorage.setItem('letterladder:activeTier', activeTier);
   activeLength = null;
   document.querySelectorAll('.confetti-piece').forEach(piece => piece.remove());

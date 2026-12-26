@@ -19,6 +19,7 @@ NODE_PATH=$(npm root -g) node tests/account-email.test.js
 NODE_PATH=$(npm root -g) node tests/feedback-messages.test.js
 NODE_PATH=$(npm root -g) node tests/past-leaderboards-puzzles.test.js
 NODE_PATH=$(npm root -g) node tests/share-modal.test.js
+NODE_PATH=$(npm root -g) node tests/share-modal-navigation.test.js
 NODE_PATH=$(npm root -g) node tests/static-pages.test.js
 NODE_PATH=$(npm root -g) node tests/post-solve.test.js
 ```
