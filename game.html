@@ -3106,19 +3106,30 @@ function shareCardData(tier){
 // "Share my result" (image card via the native share sheet), Copy text,
 // Next puzzle, close.
 let ladderCelebrationActive = false;
-// One rule for every tier: the share modal opens 1.2s after the win (a full
-// beat for the confetti and the result line). The
-// celebration never delays it - confetti and the ladder climb keep playing
-// behind the modal, and the "completed all three" banner waits until the
-// modal is closed.
+// 1st and 2nd puzzle of the day: the share modal opens 1.2s after the win (a
+// full beat for the confetti and the result line; confetti keeps falling
+// behind it). The puzzle that completes all three starts the ladder climb
+// instead: nothing may cover it, so the modal waits for the climb to really
+// finish and then a further 1.2s. The "completed all three" banner waits
+// until the modal is closed.
 const SHARE_MODAL_DELAY_MS = 1200;
+const SHARE_MODAL_AFTER_CLIMB_MS = 1200;
+let shareModalPendingTier = null; // solved, but its modal hasn't opened yet
 let summitBannerAfterModal = null;
 function scheduleShareModal(tier){
-  setTimeout(() => showShareModal(tier), SHARE_MODAL_DELAY_MS);
+  shareModalPendingTier = tier;
+  setTimeout(() => {
+    // A climb started by this win is running by now; it opens the modal itself.
+    if(!ladderCelebrationActive) openPendingShareModal();
+  }, SHARE_MODAL_DELAY_MS);
+}
+function openPendingShareModal(){
+  if(shareModalPendingTier) showShareModal(shareModalPendingTier);
 }
 function showShareModal(tier){
   tier = tier || activeTier;
   if(isArchiveMode || document.querySelector('.sm-scrim') || !getTodaysPuzzle(tier)) return;
+  shareModalPendingTier = null; // also when opened by hand ("Share results"), so it never opens twice
   const data = shareCardData(tier);
   const nextTier = { easy: 'medium', medium: 'hard' }[tier];
   const timeHtml = data.time ? data.time.replace(/([a-z]+)/g, '<small>$1</small>') : 'Solved';
@@ -3483,9 +3494,27 @@ function triggerLadderClimbCelebration(finalWord){
   // one leaving (not a separate effect happening elsewhere), and the
   // full word reappears in the box a short pause after they've all
   // exited, right before the usual winning banner shows.
-  const anchorEl = document.getElementById('final-word-rung');
-  if(!anchorEl){ if(!isArchiveMode) showSummitBanner(); return; } // safety fallback (no share modal wait)
+  const boxEl = document.getElementById('final-word-rung');
+  if(!boxEl){ if(!isArchiveMode) showSummitBanner(); return; } // safety fallback (no share modal wait)
   ladderCelebrationActive = true;
+
+  // On a small phone the page may be scrolled down to the letter tiles, with
+  // the final-word box off screen: bring it into view first, or the letters
+  // would walk out where nobody can see them.
+  const box = boxEl.getBoundingClientRect();
+  if(box.top >= 0 && box.bottom <= window.innerHeight){ runLadderClimb(finalWord); return; }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  const startedAt = Date.now();
+  const startWhenSettled = () => {
+    if(window.scrollY > 0 && Date.now() - startedAt < 1500){ setTimeout(startWhenSettled, 50); return; }
+    runLadderClimb(finalWord);
+  };
+  setTimeout(startWhenSettled, 50);
+}
+
+function runLadderClimb(finalWord){
+  const anchorEl = document.getElementById('final-word-rung');
+  if(!anchorEl){ finishLadderClimb(); return; }
 
   const rect = anchorEl.getBoundingClientRect();
   const originalText = anchorEl.textContent;
@@ -3542,17 +3571,42 @@ function triggerLadderClimbCelebration(finalWord){
 
   document.body.appendChild(overlay);
 
-  const exitDuration = 3060 + (letters.length - 1) * 390 + 180; // animation length + staggered delays + small buffer
-  const pauseAfterExit = 1050; // a beat with the box sitting empty, before the word returns
-  setTimeout(()=>{
+  const pauseAfterExit = 180 + 1050; // a beat with the box sitting empty, before the word returns
+  let finished = false;
+  const finish = () => {
+    if(finished) return;
+    finished = true;
     overlay.remove();
     anchorEl.textContent = originalText;
-    ladderCelebrationActive = false;
-    if(isArchiveMode) return;
-    // If the share modal is open, the banner shows once it is closed.
-    if(document.querySelector('.sm-scrim')) summitBannerAfterModal = () => showSummitBanner();
-    else showSummitBanner();
-  }, exitDuration + pauseAfterExit);
+    finishLadderClimb();
+  };
+  // Driven by the letters' own animations ending, not by a guess at how long
+  // they take, so a slow phone or a paused tab can't cut the climb short.
+  let lettersClimbing = letters.length;
+  overlay.addEventListener('animationend', (e) => {
+    if(e.animationName === 'letter-walk-climb' && --lettersClimbing === 0) setTimeout(finish, pauseAfterExit);
+  });
+  // Backstop for a browser that never reports the end: only once nothing is
+  // moving any more, so the share modal always arrives.
+  const backstop = () => {
+    if(finished) return;
+    const moving = overlay.getAnimations && overlay.getAnimations({ subtree: true }).some(a => a.playState === 'running');
+    if(moving) setTimeout(backstop, 1000); else finish();
+  };
+  setTimeout(backstop, 3060 + (letters.length - 1) * 390 + pauseAfterExit + 2000);
+}
+
+// The climb is completely over and the word is back in its box.
+function finishLadderClimb(){
+  ladderCelebrationActive = false;
+  if(isArchiveMode) return;
+  if(shareModalPendingTier){
+    summitBannerAfterModal = () => showSummitBanner();
+    setTimeout(openPendingShareModal, SHARE_MODAL_AFTER_CLIMB_MS);
+  } else if(document.querySelector('.sm-scrim')){
+    // Opened by hand during the climb: the banner shows once it is closed.
+    summitBannerAfterModal = () => showSummitBanner();
+  } else showSummitBanner();
 }
 
 function checkAndCelebrateIfAllComplete(finalWord){

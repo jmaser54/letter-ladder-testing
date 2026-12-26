@@ -60,7 +60,7 @@ async function solveActive(page, tier){
 }
 
 const modalOpen = page => page.$('.sm-scrim').then(Boolean);
-// The modal follows the celebration (confetti lasts up to ~4.2s) by ~1.2s.
+// Opens 1.2s after the win, or 1.2s after the ladder climb when the win completes all three.
 async function waitModal(page, ms = 9000){ await page.waitForSelector('.sm-scrim', { timeout: ms }); await page.waitForTimeout(150); }
 const modalInfo = page => page.evaluate(() => {
   const q = s => document.querySelector(s);
@@ -203,26 +203,61 @@ module.exports = run('Share modal (Variant B)', [
     assertEqual(ms >= 1100 && ms <= 1600, true, `modal ${ms}ms after the win`);
     await ctx.close();
   }],
-  ['timing: third puzzle of the day also ~1.2s; climb runs behind the modal; "completed all three" banner shows after it closes', async ({ browser, base }) => {
-    const { ctx, page } = await openGame(browser, base, { tier: 'hard', solved: ['easy', 'medium'] });
+  ...[['easy', 'timed', 'iPhone 13'], ['medium', 'untimed', 'iPhone 13'], ['hard', 'untimed', 'iPhone SE'], ['hard', 'timed', false]].map(([last, timer, device]) =>
+    [`third puzzle of the day (${last}, ${timer}, ${device || 'desktop'}): whole climb plays on screen, then 1.2s, then the modal once; banner after it closes`, async ({ browser, base }) => {
+    const { ctx, page } = await openGame(browser, base, { tier: last, timer, solved: ['easy', 'medium', 'hard'].filter(t => t !== last) }, device);
     await page.evaluate(() => {
-      const orig = markSolvedIfNeeded; window.markSolvedIfNeeded = markSolvedIfNeeded = function(...a){ if(!window.__wonAt) window.__wonAt = performance.now(); return orig.apply(this, a); };
-      new MutationObserver(() => {
-        if(document.querySelector('.sm-scrim') && !window.__modalAt){ window.__modalAt = performance.now(); window.__climbBehind = !!document.querySelector('.ladder-climb-overlay'); }
-        if(document.querySelector('.summit-banner') && document.querySelector('.sm-scrim')) window.__bannerOverModal = true;
-        if(document.querySelector('.summit-banner') && !window.__bannerAt) window.__bannerAt = performance.now();
-      }).observe(document.body, { childList: true });
+      const T = window.__T = { starts: 0, ends: 0, overlays: 0, modals: 0, coveredFrames: 0, bannerOverModal: false };
+      document.addEventListener('animationstart', e => { if(e.animationName === 'letter-walk-climb') T.starts++; });
+      document.addEventListener('animationend', e => { if(e.animationName === 'letter-walk-climb'){ T.ends++; T.lastEnd = performance.now(); } });
+      new MutationObserver(ms => ms.forEach(m => {
+        m.addedNodes.forEach(n => {
+          if(n.className === 'ladder-climb-overlay'){ T.overlays++; const b = document.getElementById('final-word-rung').getBoundingClientRect(); T.boxOnScreen = b.top >= 0 && b.bottom <= innerHeight; }
+          if(n.className === 'sm-scrim'){ T.modals++; T.modalAt = performance.now(); T.word = document.getElementById('final-word-rung').textContent; }
+          if(n.className === 'summit-banner'){ T.bannerAt = performance.now(); if(document.querySelector('.sm-scrim')) T.bannerOverModal = true; } });
+        m.removedNodes.forEach(n => { if(n.className === 'ladder-climb-overlay') T.doneAt = performance.now(); });
+      })).observe(document.body, { childList: true });
+      (function frame(){ if(document.querySelector('.ladder-climb-overlay') && document.querySelector('.sm-scrim, .summit-banner')) T.coveredFrames++; requestAnimationFrame(frame); })();
     });
-    await solveActive(page, 'hard'); await waitModal(page, 4000);
-    const t = await page.evaluate(() => ({ ms: Math.round(window.__modalAt - window.__wonAt), climb: window.__climbBehind }));
-    console.log(`        measured: modal visible ${t.ms}ms after the win (Hard, 3rd puzzle)`);
-    assertEqual([t.ms >= 1100 && t.ms <= 1600, t.climb], [true, true], `modal ${t.ms}ms after the win, ladder climb still playing behind it`);
-    assertEqual((await modalInfo(page)).pill, 'HARD', 'Hard result');
-    await page.waitForTimeout(7000); // climb finishes while the modal is open
-    assertEqual(await page.evaluate(() => [!!window.__bannerAt, !!window.__bannerOverModal]), [false, false], 'banner held while the modal is open');
+    await solveActive(page, last); await waitModal(page, 14000);
+    const t = await page.evaluate(() => window.__T), n = { easy: 5, medium: 8, hard: 9 }[last], wait = Math.round(t.modalAt - t.doneAt);
+    console.log(`        measured: climb over ${Math.round(t.doneAt - t.lastEnd)}ms after the last letter; modal ${wait}ms after that`);
+    assertEqual([t.overlays, t.starts, t.ends, t.boxOnScreen, t.coveredFrames], [1, n, n, true, 0], 'one full climb, every letter finished, on screen, never covered');
+    assertEqual([wait >= 1190 && wait <= 1500, t.modals, !!t.bannerAt], [true, 1, false], `modal ${wait}ms after the climb`);
+    assertEqual([t.word, (await modalInfo(page)).pill], [{ easy: 'taken', medium: 'stealing', hard: 'traipsing' }[last], last.toUpperCase()], 'word back in its box; right result');
     await page.click('.sm-close-x');
     await page.waitForSelector('.summit-banner', { timeout: 2000 });
-    assertEqual(await page.evaluate(() => !!window.__bannerOverModal), false, 'banner shown after the modal closed, never on top of it');
+    await page.waitForTimeout(1500);
+    assertEqual(await page.evaluate(() => [window.__T.bannerOverModal, window.__T.modals]), [false, 1], 'banner only after the modal closed; modal not reopened');
+    await ctx.close();
+  }]),
+  ['slow device: a climb running at 40% speed is still never covered or cut off', async ({ browser, base }) => {
+    const { ctx, page } = await openGame(browser, base, { tier: 'easy', solved: ['medium', 'hard'] });
+    await page.evaluate(() => {
+      window.__ends = 0; document.addEventListener('animationend', e => { if(e.animationName === 'letter-walk-climb') window.__ends++; });
+      new MutationObserver(() => { const o = document.querySelector('.ladder-climb-overlay');
+        if(o && !o.dataset.slow){ o.dataset.slow = 1; o.getAnimations({ subtree: true }).forEach(a => { a.playbackRate = 0.4; }); }
+        if(document.querySelector('.sm-scrim') && window.__endsAtModal === undefined) window.__endsAtModal = [window.__ends, !!o]; }).observe(document.body, { childList: true });
+    });
+    await solveActive(page, 'easy'); await waitModal(page, 25000);
+    assertEqual(await page.evaluate(() => window.__endsAtModal), [5, false], 'all letters finished before the modal');
+    await ctx.close();
+  }],
+  ['"Share results" tapped during the climb opens the modal once; it does not open again by itself', async ({ browser, base }) => {
+    const { ctx, page } = await openGame(browser, base, { tier: 'easy', solved: ['medium', 'hard'] });
+    await solveActive(page, 'easy'); await page.waitForSelector('.ladder-climb-overlay'); await page.waitForTimeout(1500);
+    await page.click('#share-results-link'); await waitModal(page, 1000); await page.click('.sm-close-x');
+    await page.waitForSelector('.summit-banner', { timeout: 9000 }); await page.waitForTimeout(2000);
+    assertEqual(await modalOpen(page), false, 'not reopened');
+    await ctx.close();
+  }],
+  ['archive: finishing all three plays the climb, with no share modal or banner', async ({ browser, base }) => {
+    const { ctx, page } = await newPage(browser, { ...setup({ tier: 'easy', solved: ['medium', 'hard'] }), now: new Date('2026-11-05T12:00:00-05:00') });
+    await page.goto(base + '/game.html?archive=' + DAY); await page.waitForFunction(() => typeof accountScopeReady !== 'undefined' && accountScopeReady === true); await page.waitForTimeout(400);
+    assertEqual(await page.evaluate(() => [isArchiveMode, dateKey]), [true, DAY], 'archive page');
+    await page.evaluate(() => switchToTier('easy')); await solveActive(page, 'easy');
+    await page.waitForSelector('.ladder-climb-overlay', { timeout: 3000 }); await page.waitForSelector('.ladder-climb-overlay', { state: 'detached', timeout: 9000 }); await page.waitForTimeout(1800);
+    assertEqual([await modalOpen(page), await page.$('.summit-banner').then(Boolean), await page.$eval('#final-word-rung', e => e.textContent)], [false, false, 'taken'], 'archive finish');
     await ctx.close();
   }],
   ['confetti: 140 pieces, each falling 2.9-4.5s, still falling behind the modal at ~1.2s; result line visible a beat before the modal', async ({ browser, base }) => {
