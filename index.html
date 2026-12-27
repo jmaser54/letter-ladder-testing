@@ -620,6 +620,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       submitBtn.setAttribute('aria-busy', String(busy));
       submitBtn.textContent = busy ? (isLogin ? 'Logging in…' : 'Creating account…') : idleLabel;
     }
+    // Go/Enter in any field presses the button (does nothing while it is busy).
+    overlay.querySelectorAll('input').forEach(input => input.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter'){ e.preventDefault(); submitBtn.click(); }
+    }));
     submitBtn.addEventListener('click', async ()=>{
       const errorEl = overlay.querySelector('#auth-error');
       const username = overlay.querySelector('#auth-username').value.trim();

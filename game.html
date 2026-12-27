@@ -1212,8 +1212,9 @@ function bindTapAction(el, action, options){
     action();
   });
   el.addEventListener('mousedown', (e)=> e.preventDefault());
-  el.addEventListener('click', ()=>{
-    if(Date.now() - touchFiredAt < 800){ touchFiredAt = 0; return; }
+  el.addEventListener('click', (e)=>{
+    // isTrusted: Go/Enter presses the button from code and must never be ignored.
+    if(e.isTrusted && Date.now() - touchFiredAt < 800){ touchFiredAt = 0; return; }
     if(ignoreMovedTouches && Date.now() < suppressClickUntil) return;
     action();
   });

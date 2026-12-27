@@ -73,10 +73,14 @@ module.exports = run('Menus, layers and the login button', [
     await page.fill(p, 'secret123'); await press(b); await page.waitForSelector('#account-icon-btn.has-account', { timeout: 8000 });
     assertEqual(await page.$(b).then(Boolean), false, 'logged in with one press'); await ctx.close();
   }])),
-  ['game: after a tapped attempt fails, the first press of Go/Enter works', async ({ browser, base }) => {
-    const { ctx, page, press } = await open(browser, base, 'game', SCREENS[0], { fake: LOGIN() }); const [u, p, b, e] = FORM.game;
-    await openLogin(page, press, 'game'); await page.fill(u, 'Tester'); await page.fill(p, 'wrong-one'); await press(b);
-    await page.waitForFunction(s => document.querySelector(s).textContent, e); await page.waitForTimeout(900);
+  ...['index', 'game'].map(pg => [`${pg}: after a tapped attempt fails, the first press of Go/Enter works, and repeats send nothing`, async ({ browser, base }) => {
+    const { ctx, page, press } = await open(browser, base, pg, SCREENS[0], { fake: LOGIN() }); const [u, p, b, e] = FORM[pg];
+    const failed = () => page.waitForFunction(([s, b]) => /incorrect/i.test(document.querySelector(s).textContent) && !document.querySelector(b).disabled, [e, b], { timeout: 5000 });
+    await openLogin(page, press, pg); await page.fill(u, 'Tester'); await page.fill(p, 'wrong-one'); await press(b); await failed();
+    const before = await lookups(page); await page.press(p, 'Enter');
+    assertEqual(await page.$eval(b, x => [x.disabled, x.textContent]), [true, 'Logging in…'], 'Enter submits at once');
+    await page.press(p, 'Enter'); await page.press(u, 'Enter'); await failed(); await page.waitForTimeout(700);
+    assertEqual(await lookups(page) - before, 1, 'requests');
     await page.fill(p, 'secret123'); await page.press(p, 'Enter'); await page.waitForSelector('#account-icon-btn.has-account', { timeout: 8000 }); await ctx.close();
-  }],
+  }]),
 ]).then(failed => process.exit(failed ? 1 : 0));
