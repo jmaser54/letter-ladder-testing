@@ -774,5 +774,50 @@ const PUZZLE_SCHEDULE = {
     "easy": { "start": "it", "final": "piste" },
     "medium": { "start": "ski", "final": "sticker" },
     "hard": { "start": "rag", "final": "staggered" }
+  },
+  "2026-12-29": {
+    "easy": { "start": "he", "final": "shrew" },
+    "medium": { "start": "law", "final": "awfully" },
+    "hard": { "start": "ding", "final": "pretending" }
+  },
+  "2026-12-30": {
+    "easy": { "start": "lo", "final": "float" },
+    "medium": { "start": "pin", "final": "nipples" },
+    "hard": { "start": "diet", "final": "deterring" }
+  },
+  "2026-12-31": {
+    "easy": { "start": "new", "final": "newest" },
+    "medium": { "start": "years", "final": "gyrates" },
+    "hard": { "start": "eve", "final": "revenge" }
+  },
+  "2027-01-01": {
+    "easy": { "start": "new", "final": "hewing" },
+    "medium": { "start": "years", "final": "sparsely" },
+    "hard": { "start": "day", "final": "pyramid" }
+  },
+  "2027-01-02": {
+    "easy": { "start": "on", "final": "stone" },
+    "medium": { "start": "ere", "final": "letters" },
+    "hard": { "start": "cornet", "final": "reconnect" }
+  },
+  "2027-01-03": {
+    "easy": { "start": "on", "final": "crown" },
+    "medium": { "start": "sin", "final": "basking" },
+    "hard": { "start": "or", "final": "royally" }
+  },
+  "2027-01-04": {
+    "easy": { "start": "la", "final": "modal" },
+    "medium": { "start": "do", "final": "deploy" },
+    "hard": { "start": "curds", "final": "countryside" }
+  },
+  "2027-01-05": {
+    "easy": { "start": "am", "final": "cream" },
+    "medium": { "start": "pi", "final": "pistol" },
+    "hard": { "start": "go", "final": "scourge" }
+  },
+  "2027-01-06": {
+    "easy": { "start": "ha", "final": "death" },
+    "medium": { "start": "vie", "final": "livable" },
+    "hard": { "start": "ban", "final": "breathing" }
   }
 };

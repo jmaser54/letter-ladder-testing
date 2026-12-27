@@ -777,5 +777,50 @@ const HINTS_SCHEDULE = {
     "easy": { "start": "it", "final": "piste", "solution": ["it","sit","site","piste"] },
     "medium": { "start": "ski", "final": "sticker", "solution": ["ski","risk","skirt","strike","sticker"] },
     "hard": { "start": "rag", "final": "staggered", "solution": ["rag","grad","drags","grades","greased","restaged","staggered"] }
+  },
+  "2026-12-29": {
+    "easy": { "start": "he", "final": "shrew", "solution": ["he","her","hers","shrew"] },
+    "medium": { "start": "law", "final": "awfully", "solution": ["law","flaw","awful","lawful","awfully"] },
+    "hard": { "start": "ding", "final": "pretending", "solution": ["ding","grind","dinger","grinned","trending","tendering","pretending"] }
+  },
+  "2026-12-30": {
+    "easy": { "start": "lo", "final": "float", "solution": ["lo","lot","loft","float"] },
+    "medium": { "start": "pin", "final": "nipples", "solution": ["pin","pine","spine","spline","nipples"] },
+    "hard": { "start": "diet", "final": "deterring", "solution": ["diet","tried","tiered","retired","trendier","deterring"] }
+  },
+  "2026-12-31": {
+    "easy": { "start": "new", "final": "newest", "solution": ["new","newt","tween","newest"] },
+    "medium": { "start": "years", "final": "gyrates", "solution": ["years","greasy","gyrates"] },
+    "hard": { "start": "eve", "final": "revenge", "solution": ["eve","even","nerve","veneer","revenge"] }
+  },
+  "2027-01-01": {
+    "easy": { "start": "new", "final": "hewing", "solution": ["new","when","whine","hewing"] },
+    "medium": { "start": "years", "final": "sparsely", "solution": ["years","relays","players","sparsely"] },
+    "hard": { "start": "day", "final": "pyramid", "solution": ["day","yard","dairy","myriad","pyramid"] }
+  },
+  "2027-01-02": {
+    "easy": { "start": "on", "final": "stone", "solution": ["on","one","note","stone"] },
+    "medium": { "start": "ere", "final": "letters", "solution": ["ere","seer","steer","street","letters"] },
+    "hard": { "start": "cornet", "final": "reconnect", "solution": ["cornet","concert","concrete","reconnect"] }
+  },
+  "2027-01-03": {
+    "easy": { "start": "on", "final": "crown", "solution": ["on","nor","corn","crown"] },
+    "medium": { "start": "sin", "final": "basking", "solution": ["sin","sink","kings","asking","basking"] },
+    "hard": { "start": "or", "final": "royally", "solution": ["or","oar","oral","royal","orally","royally"] }
+  },
+  "2027-01-04": {
+    "easy": { "start": "la", "final": "modal", "solution": ["la","lad","load","modal"] },
+    "medium": { "start": "do", "final": "deploy", "solution": ["do","pod","dope","dopey","deploy"] },
+    "hard": { "start": "curds", "final": "countryside", "solution": ["curds","cursed","crusted","curtsied","courtside","reductions","countryside"] }
+  },
+  "2027-01-05": {
+    "easy": { "start": "am", "final": "cream", "solution": ["am","ram","cram","cream"] },
+    "medium": { "start": "pi", "final": "pistol", "solution": ["pi","pit","spit","split","pistol"] },
+    "hard": { "start": "go", "final": "scourge", "solution": ["go","ego","gore","rouge","grouse","scourge"] }
+  },
+  "2027-01-06": {
+    "easy": { "start": "ha", "final": "death", "solution": ["ha","hat","heat","death"] },
+    "medium": { "start": "vie", "final": "livable", "solution": ["vie","veil","alive","viable","livable"] },
+    "hard": { "start": "ban", "final": "breathing", "solution": ["ban","barn","brain","baring","bearing","berating","breathing"] }
   }
 };
