@@ -22,7 +22,87 @@ const exposed = page => page.evaluate(() => [[innerWidth / 2, 20], [30, 30], [in
   .some(([x, y]) => !document.elementFromPoint(x, y)?.closest('.howto-overlay')));
 const dismiss = async (page, how) => how === 'outside' ? page.mouse.click(5, 5) : page.click('.howto-close');
 
+// Records, from the first frame, whether the page was ever usable before the
+// sign-in state arrived (no cover, or content not switched off).
+const WATCH = () => {
+  window.__openEarly = 0;
+  (function frame(){
+    const wrap = document.querySelector('.wrap'), cover = document.querySelector('[data-howto-gate]');
+    if(wrap && !window.__FAKE_FB_AUTH_FIRED && (!cover || !wrap.inert)) window.__openEarly++;
+    requestAnimationFrame(frame);
+  })();
+};
+const SLOW = 2500;
+async function slowVisit(browser, base, path, { fake = { user: null }, localStorage = {}, delay = SLOW } = {}){
+  const { ctx, page } = await newPage(browser, { fake: { ...fake, authDelayMs: delay }, localStorage, keepHowTo: true });
+  await page.addInitScript(WATCH);
+  await page.goto(base + path, { waitUntil: 'domcontentloaded' });
+  return { ctx, page };
+}
+const state = page => page.evaluate(() => ({ cover: !!document.querySelector('[data-howto-gate]'), modal: !!document.querySelector('[data-howto-gate] .howto-card'),
+  off: !!document.querySelector('.wrap').inert, answered: !!window.__FAKE_FB_AUTH_FIRED }));
+const answered = page => page.waitForFunction(() => window.__FAKE_FB_AUTH_FIRED > 0, null, { timeout: 15000 }).then(() => page.waitForTimeout(150));
+const poke = async page => { await page.mouse.click(600, 450); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.keyboard.type('tan'); };
+const PENDING_CASES = [
+  // name, options, modal shown while waiting, modal after the answer
+  ['logged out', {}, true, true],
+  ['expired remembered sign-in', { localStorage: SIGNED_IN_LS }, false, true],
+  ['signed in', { fake: ACCOUNT, localStorage: SIGNED_IN_LS }, false, false],
+  ['signed in, saved name missing', { fake: ACCOUNT }, true, false],
+];
+
 module.exports = run('How to Play modal and logged-out onboarding', [
+  ...['/index.html', '/game.html'].flatMap(path => PENDING_CASES.map(([name, opts, before, after]) =>
+    [`slow sign-in, ${name}, ${path}: blocked until the answer, also after a mid-wait refresh`, async ({ browser, base }) => {
+      const { ctx, page } = await slowVisit(browser, base, path, opts);
+      const url = page.url();
+      for(const round of ['first load', 'refresh while waiting']){
+        if(round !== 'first load') await page.reload({ waitUntil: 'domcontentloaded' });
+        assertEqual(await state(page), { cover: true, modal: before, off: true, answered: false }, round);
+        assertEqual(await exposed(page), false, round + ': covered');
+        if(!before) await poke(page); // nothing to click but the empty cover
+        assertEqual([page.url(), await page.evaluate(() => [...document.querySelectorAll('input')].map(i => i.value).join(''))], [url, ''], round + ': inert');
+      }
+      await answered(page);
+      assertEqual(await state(page), { cover: after, modal: after, off: after, answered: true }, 'decision');
+      assertEqual(await page.evaluate(() => window.__openEarly), 0, 'no frame was usable before the answer');
+      await ctx.close();
+    }])),
+  ['closing the modal before the answer: it stays until the answer, then goes', async ({ browser, base }) => {
+    for(const path of ['/index.html', '/game.html']) for(const how of ['x', 'outside']){
+      const { ctx, page } = await slowVisit(browser, base, path);
+      await page.waitForTimeout(100); await dismiss(page, how);
+      assertEqual(await state(page), { cover: true, modal: true, off: true, answered: false }, path + how + ' still up');
+      await answered(page);
+      assertEqual(await state(page), { cover: false, modal: false, off: false, answered: true }, path + how + ' gone');
+      assertEqual(await page.evaluate(() => window.__openEarly), 0, 'never usable early');
+      await ctx.close();
+    }
+  }],
+  ['sign-in never answers: after 10s it is treated as logged out, never opened without the modal', async ({ browser, base }) => {
+    for(const localStorage of [{}, SIGNED_IN_LS]){
+      const { ctx, page } = await slowVisit(browser, base, '/index.html', { localStorage, delay: 120000 });
+      await page.waitForTimeout(8000); assertEqual((await state(page)).off, true, 'still blocked at 8s');
+      await page.waitForTimeout(3000); assertEqual((await state(page)).modal, true, 'modal by 11s');
+      await dismiss(page, 'x'); assertEqual(await state(page), { cover: false, modal: false, off: false, answered: false }, 'usable');
+      await ctx.close();
+    }
+  }],
+  ['github.io "we have moved" banner: the account, "?" and timer buttons stay reachable', async ({ browser, base }) => {
+    for(const width of [320, 402, 1200]){
+      const { ctx, page } = await newPage(browser, { fake: { user: null }, localStorage: { 'letterladder:stats': '{"played":3}' }, mobile: width < 600 ? IPHONE : false });
+      await page.setViewportSize({ width, height: 700 });
+      // The banner only shows on the old github.io address: serve the site there.
+      await ctx.route('https://jmaser54.github.io/**', async r => { const p = new URL(r.request().url()).pathname.replace('/letter-ladder-testing', '');
+        const res = await fetch(base + p); r.fulfill({ status: res.status, contentType: res.headers.get('content-type') || undefined, body: Buffer.from(await res.arrayBuffer()) }); });
+      await page.goto('https://jmaser54.github.io/letter-ladder-testing/game.html'); await page.waitForSelector('.migration-banner-persistent'); await ready(page);
+      const hit = () => page.evaluate(() => ['#howto-icon-btn', '#account-icon-btn', '#timer-widget button'].map(s => { const b = document.querySelector(s).getBoundingClientRect(); return !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2).closest(s); }));
+      assertEqual(await hit(), [true, true, true], 'reachable at ' + width);
+      await page.click('#howto-icon-btn'); assertEqual(await page.$('.howto-overlay .htp-ladder').then(Boolean), true, '"?" works');
+      await page.click('.howto-close'); await page.click('.migration-dismiss'); await page.waitForTimeout(200);
+      assertEqual(await page.evaluate(() => document.body.style.paddingTop), '', 'space returned'); await ctx.close();
+    }
+  }],
   ['content: exact sentence, AT→CAT→CART→CRATE bottom-up, arrows up, schedule and rules link; nothing else', async ({ browser, base }) => {
     const { ctx, page } = await visit(browser, base);
     const c = await page.evaluate(() => {
@@ -110,16 +190,10 @@ module.exports = run('How to Play modal and logged-out onboarding', [
   }],
   ...['/index.html', '/game.html'].map(path => [`logged in, ${path}: never interrupted, also on refresh`, async ({ browser, base }) => {
     const { ctx, page } = await newPage(browser, { fake: ACCOUNT, localStorage: SIGNED_IN_LS, now: NOW(), keepHowTo: true });
-    await page.addInitScript(() => { new MutationObserver(() => { if(document.querySelector('.howto-overlay')) sessionStorage.setItem('__sawGate', '1'); }).observe(document, { childList: true, subtree: true }); });
+    await page.addInitScript(() => { new MutationObserver(() => { if(document.querySelector('.howto-card')) sessionStorage.setItem('__sawGate', '1'); }).observe(document, { childList: true, subtree: true }); });
     await page.goto(base + path); await ready(page); await page.reload(); await ready(page);
     assertEqual(await page.evaluate(() => [sessionStorage.getItem('__sawGate'), document.querySelectorAll('[inert]').length]), [null, 0], 'no modal'); await ctx.close();
   }]),
-  ['a remembered sign-in that has ended: the gate appears once Firebase says so', async ({ browser, base }) => {
-    for(const path of ['/index.html', '/game.html']){
-      const { ctx, page } = await visit(browser, base, path, { localStorage: SIGNED_IN_LS });
-      await page.waitForSelector('[data-howto-gate]'); assertEqual(await exposed(page), false, path); await ctx.close();
-    }
-  }],
   ['log in (no interruption, then or on refresh), log out (gated again)', async ({ browser, base }) => {
     const fake = { user: null, accounts: [{ uid: 'u1', email: 'jefftest@letterladder.user', password: 'secret123' }], docs: ACCOUNT.docs };
     const { ctx, page } = await visit(browser, base, '/index.html', { fake });

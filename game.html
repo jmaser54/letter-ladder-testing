@@ -1009,7 +1009,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   };
   onAuthStateChanged(auth, user => window.LetterLadderHowTo?.authChanged(user));
 </script>
-<script src="howto.js?v=1"></script>
+<script src="howto.js?v=2"></script>
 </head>
 <body>
 <script>window.LetterLadderHowTo && LetterLadderHowTo.gate();</script>
@@ -1499,6 +1499,9 @@ function showMigrationLinkBannerIfNeeded(){
     <button type="button" class="migration-dismiss" aria-label="Dismiss">&times;</button>
   `;
   document.body.appendChild(banner);
+  // Start the page below the banner, so it can't cover the account, "?" and timer buttons.
+  const makeRoom = new ResizeObserver(() => { document.body.style.paddingTop = banner.isConnected ? `${banner.offsetHeight + 8}px` : ''; });
+  makeRoom.observe(banner);
   banner.querySelector('.migration-dismiss').addEventListener('click', () => {
     localStorage.setItem('letterladder:migrationBannerDismissed', '1');
     banner.remove();

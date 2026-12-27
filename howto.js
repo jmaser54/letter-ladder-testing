@@ -6,10 +6,15 @@
   // pages of the same visit (this tab). Never stored permanently.
   const VISIT_KEY = 'letterladder:howToPlayThisVisit';
   const ACCOUNT_KEY = 'letterladder:accountUsername'; // present while signed in
+  // If Firebase hasn't answered by then (blocked, offline), treat the visitor
+  // as logged out rather than leave the page covered.
+  const PATIENCE_MS = 10000;
 
   const css = `
   .howto-overlay{ position:fixed; inset:0; background: rgba(0,0,0,0.7); display:flex; align-items:center; justify-content:center; z-index:500; padding:16px; }
   .howto-overlay[data-howto-gate]{ z-index:2000; }
+  /* Plain page colour while we wait to hear whether a remembered sign-in still holds. */
+  .howto-overlay[data-howto-pending]{ background: var(--bg, #1B2A41); }
   /* While the modal is up the page can't scroll, and can't stretch the screen
      wider than the phone (which would push the modal off the right edge). */
   html:has(.howto-overlay), html:has(.howto-overlay) body{ overflow:hidden; }
@@ -107,18 +112,36 @@
     gate = null;
     document.dispatchEvent(new Event('howto:closed'));
   }
-  function showGate(){
-    if(gate) return;
-    document.querySelectorAll('.howto-overlay').forEach(el => el.remove());
-    gate = build();
+  // Block the whole page. Empty until we know what belongs on it.
+  function cover(){
+    gate = document.createElement('div');
+    gate.className = 'howto-overlay';
     gate.setAttribute('data-howto-gate', '');
-    wire(gate, () => { try{ sessionStorage.setItem(VISIT_KEY, today()); }catch(e){} closeGate(); });
+    gate.setAttribute('data-howto-pending', '');
     document.body.appendChild(gate);
     // The page is still being parsed: switch off whatever arrives after this.
     watcher = new MutationObserver(inertOthers);
     watcher.observe(document.body, { childList: true });
     inertOthers();
+  }
+  function showOnboarding(){
+    gate.removeAttribute('data-howto-pending');
+    gate.innerHTML = HTML;
+    wire(gate, () => { dismissed = true; leaveIfDecided(); });
     gate.querySelector('.howto-card').focus({ preventScroll: true });
+  }
+  // A dismissal takes effect only once the sign-in state is known.
+  function leaveIfDecided(){
+    if(!decided || !dismissed) return;
+    try{ sessionStorage.setItem(VISIT_KEY, today()); }catch(e){}
+    closeGate();
+  }
+  function decide(user){
+    decided = true;
+    if(user && !user.isAnonymous){ signedIn = true; forgetVisit(); closeGate(); return; }
+    if(!gate) return;
+    if(gate.hasAttribute('data-howto-pending')) showOnboarding();
+    else leaveIfDecided();
   }
 
   // Already dismissed earlier in this visit? Only moving between our own pages
@@ -133,22 +156,28 @@
     return type === 'navigate' && document.referrer.startsWith(site) && !document.referrer.startsWith(site + 's/');
   }
 
-  // True until Firebase has confirmed a remembered sign-in.
-  let unconfirmed = !!read('localStorage', ACCOUNT_KEY);
+  let decided = false;   // has the sign-in state been settled?
+  let dismissed = false; // has the visitor closed the onboarding modal?
+  let signedIn = false;
+
+  // Back can restore a page exactly as it was, signed in, after a log out.
+  window.addEventListener('pageshow', e => {
+    if(e.persisted && signedIn && !read('localStorage', ACCOUNT_KEY)) location.reload();
+  });
 
   window.LetterLadderHowTo = {
     open,
-    // Called first thing in <body>.
+    // Called first thing in <body>: nothing below is usable until decided.
     gate(){
-      if(unconfirmed){ forgetVisit(); return; }
-      if(!sameVisit()){ forgetVisit(); showGate(); }
+      // Already dismissed this visit: the answer is "no modal" either way.
+      if(sameVisit()) return;
+      forgetVisit();
+      cover();
+      if(!read('localStorage', ACCOUNT_KEY)) showOnboarding();
+      setTimeout(() => { if(!decided) decide(null); }, PATIENCE_MS);
     },
-    // Called with every auth state. Signing out reloads the page, which runs
-    // gate() again; the only case to catch here is a remembered sign-in that
-    // turns out to have ended.
-    authChanged(user){
-      if(user && !user.isAnonymous){ unconfirmed = false; forgetVisit(); closeGate(); }
-      else if(unconfirmed){ unconfirmed = false; showGate(); }
-    },
+    // Called with every auth state; the first one settles the gate. Signing
+    // out reloads the page, which runs gate() again.
+    authChanged: decide,
   };
 })();
