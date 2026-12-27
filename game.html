@@ -473,30 +473,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .leaderboard-form-error{ color: var(--red); font-size: 0.82rem; margin-bottom: 10px; min-height: 1.1em; }
   .leaderboard-form-hint{ color: var(--ink-dim); font-size: 0.76rem; margin: -6px 0 12px 0; }
 
-  .howto-overlay{
-    position: fixed; inset: 0; background: rgba(0,0,0,0.7);
-    display: flex; align-items:center; justify-content:center;
-    z-index: 1000; padding: 16px;
-  }
-  .howto-card{
-    position: relative;
-    background: var(--bg-panel); border-radius: 18px; padding: 28px 24px;
-    max-width: 380px; width: 100%;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
-  }
-  .howto-card h2{ font-family:'Fraunces',serif; margin-top:0; }
-  .howto-card ul{ line-height:1.7; }
-  .howto-close{
-    position: absolute; top: 12px; right: 12px;
-    background: none; border: none; color: var(--ink-dim); font-size: 1.4rem;
-    cursor: pointer; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
-    border-radius: 50%; touch-action: manipulation; padding: 0;
-  }
-  .howto-close:hover{ background: rgba(245,239,224,0.2); }
-  .howto-example-word{
-    display: inline-block; background: var(--rung-empty);
-    border-radius: 6px; padding: 1px 7px; font-weight: 600; font-size: 0.9em;
-  }
 
   .timer-widget{
     position: relative;
@@ -1031,9 +1007,12 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     db, doc, setDoc, getDoc, getDocFromServer, deleteDoc, collection, query, where, orderBy, limit, getDocs,
     ensurePlayerDoc, leaderboardVisibilityFor, repairHiddenEntries,
   };
+  onAuthStateChanged(auth, user => window.LetterLadderHowTo?.authChanged(user));
 </script>
+<script src="howto.js?v=1"></script>
 </head>
 <body>
+<script>window.LetterLadderHowTo && LetterLadderHowTo.gate();</script>
 <!-- Google Tag Manager (noscript) -->
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-K8X9ZNZP"
 height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -1652,6 +1631,7 @@ function showPlayPopupIfNeeded(tier, onPlay, onBack){
 
 function startTimerIfNeeded(tier){
   if(isArchiveMode) return; // archive plays never get timed
+  if(document.querySelector('[data-howto-gate]')) return; // not while onboarding covers the puzzle
   if(!(PUZZLE_SCHEDULE[dateKey] && PUZZLE_SCHEDULE[dateKey][tier])) return; // nothing scheduled to time
   if(localStorage.getItem(timerElapsedKey(tier))) return; // already solved and frozen
   if(localStorage.getItem(timerStartKey(tier))) return; // already started
@@ -4603,34 +4583,12 @@ new MutationObserver((mutations)=>{
 
 // How to Play ? icon — opens the existing howto popup on demand,
 // without triggering the onboarding chain (that's the landing page's job now).
-function showHowToPlayPopup(){
-  const overlay = document.createElement('div');
-  overlay.className = 'howto-overlay';
-  overlay.innerHTML = `
-    <div class="howto-card">
-      <button type="button" class="howto-close" aria-label="Close">&times;</button>
-      <h2>How to Play</h2>
-      <p>Fill in the missing words by adding exactly one letter to the word below. Rearrange the letters as needed to make a new word.</p>
-      <ul>
-        <li>For example, <span class="howto-example-word">not</span> could become <span class="howto-example-word">tone</span>, <span class="howto-example-word">note</span>, or <span class="howto-example-word">torn</span></li>
-        <li>A letter can repeat — <span class="howto-example-word">lead</span> could become <span class="howto-example-word">ladle</span> by adding a second "L"</li>
-        <li>Every word must be a real English word</li>
-      </ul>
-      <p style="margin-top:1em;margin-bottom:0;">New puzzles drop daily at 12am EST.</p>
-      <p style="margin:0.8em 0 0;"><a href="how-to-play.html" style="color:var(--ink-dim);text-decoration:none;border-bottom:1px dotted var(--ink-dim);touch-action:manipulation;">Read the full rules</a></p>
-    </div>
-  `;
-  document.body.appendChild(overlay);
-  function close(){ overlay.remove(); }
-  bindTapAction(overlay.querySelector('.howto-close'), close);
-  // Defer the backdrop listener by one tick so the click that opened the
-  // popup doesn't immediately bubble into the overlay and close it.
-  setTimeout(()=>{
-    overlay.addEventListener('click', (e)=>{ if(e.target === overlay) close(); });
-  }, 0);
-}
 const howtoIconBtn = document.getElementById('howto-icon-btn');
-if(howtoIconBtn) bindTapAction(howtoIconBtn, showHowToPlayPopup);
+if(howtoIconBtn) bindTapAction(howtoIconBtn, () => LetterLadderHowTo.open());
+// Onboarding modal dismissed: put the cursor where render() meant it to be.
+document.addEventListener('howto:closed', () => {
+  if(!isTouchDevice && activeLength != null) document.getElementById(`rung-input-${activeLength}`)?.focus({ preventScroll: true });
+});
 
 document.addEventListener('visibilitychange', ()=>{
   if(document.hidden){

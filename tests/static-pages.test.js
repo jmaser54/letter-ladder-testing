@@ -12,6 +12,12 @@ const NOW = new Date('2026-11-10T12:00:00-05:00');
 const sched = {}; vm.runInNewContext(raw('data/puzzles.js') + ';this.S=PUZZLE_SCHEDULE;', sched);
 const PAST_COUNT = Object.keys(sched.S).filter(k => k < '2026-11-10').reduce((n, k) => n + Object.keys(sched.S[k]).length, 0);
 
+// What the How to Play pop-up says (the full rules are on how-to-play.html).
+const POPUP_TEXT = [
+  'Add exactly one letter to the word below, then rearrange the letters to make a new word.',
+  'New puzzles drop daily at 12am EST.',
+];
+
 // The How to Play rules, verbatim (the "Words can be guessed in any order"
 // bullet was removed everywhere in v3).
 const MODAL_TEXT = [
@@ -210,13 +216,13 @@ module.exports = run('Static pages', [
     await page.click('#howto-btn'); await page.waitForTimeout(300);
     assertEqual(await page.$eval('.howto-card a[href="how-to-play.html"]', a => a.textContent.trim()), 'Read the full rules', 'homepage modal link');
     const homeModal = (await page.textContent('.howto-card')).replace(/\s+/g, ' ');
-    for(const t of MODAL_TEXT) assertEqual(homeModal.includes(t), true, `homepage modal says "${t}"`);
+    for(const t of POPUP_TEXT) assertEqual(homeModal.includes(t), true, `homepage modal says "${t}"`);
     for(const t of REMOVED_TEXT) assertEqual(homeModal.includes(t), false, `homepage modal no longer says "${t}"`);
     await page.goto(base + '/game.html'); await page.waitForFunction(() => accountScopeReady === true); await page.waitForTimeout(300);
     await page.click('#howto-icon-btn'); await page.waitForTimeout(300);
     assertEqual(await page.$eval('.howto-card a[href="how-to-play.html"]', a => a.textContent.trim()), 'Read the full rules', 'game modal link');
     const gameModal = (await page.textContent('.howto-card')).replace(/\s+/g, ' ');
-    for(const t of MODAL_TEXT) assertEqual(gameModal.includes(t), true, `game modal says "${t}"`);
+    for(const t of POPUP_TEXT) assertEqual(gameModal.includes(t), true, `game modal says "${t}"`);
     for(const t of REMOVED_TEXT) assertEqual(gameModal.includes(t), false, `game modal no longer says "${t}"`);
     await ctx.close();
   }],

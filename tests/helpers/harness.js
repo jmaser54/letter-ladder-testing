@@ -13,7 +13,8 @@ const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.png': '
 function startServer(){
   return new Promise(resolve => {
     const server = http.createServer((req, res) => {
-      const file = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]));
+      let file = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]));
+      if(file.endsWith(path.sep)) file += 'index.html'; // as GitHub Pages does
       if(!file.startsWith(ROOT)){ res.writeHead(403); return res.end(); }
       fs.readFile(file, (err, data) => {
         if(err){ res.writeHead(404); return res.end(); }
@@ -146,7 +147,7 @@ const STUBS = {
   `,
 };
 
-async function newPage(browser, { fake = {}, localStorage = {}, mobile = false, now } = {}){
+async function newPage(browser, { fake = {}, localStorage = {}, mobile = false, now, keepHowTo = false } = {}){
   const ctx = await browser.newContext(mobile ? { ...devices[typeof mobile === 'string' ? mobile : 'iPhone 13'] } : { viewport: { width: 1200, height: 900 } });
   await ctx.route(/gstatic\.com\/firebasejs\/[^/]+\/(firebase-[a-z]+\.js)/, route => {
     const name = route.request().url().match(/(firebase-[a-z]+\.js)/)[1];
@@ -163,6 +164,12 @@ async function newPage(browser, { fake = {}, localStorage = {}, mobile = false, 
     }
     window.__FAKE_FB = JSON.parse(sessionStorage.getItem('__fake_fb'));
   }, [fake, localStorage]);
+  // Logged-out visitors get the How to Play gate on every visit. Tests about
+  // other things close it with its ×, as a player would (keepHowTo: false).
+  if(!keepHowTo) await ctx.addInitScript(() => {
+    new MutationObserver(() => document.querySelector('[data-howto-gate] .howto-close')?.click())
+      .observe(document, { childList: true, subtree: true });
+  });
   const page = await ctx.newPage();
   if(now) await page.clock.install({ time: now });
   return { ctx, page };
