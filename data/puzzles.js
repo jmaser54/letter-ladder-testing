@@ -801,7 +801,7 @@ const PUZZLE_SCHEDULE = {
     "hard": { "start": "cornet", "final": "reconnect" }
   },
   "2027-01-03": {
-    "easy": { "start": "on", "final": "crown" },
+    "easy": { "start": "no", "final": "crown" },
     "medium": { "start": "sin", "final": "basking" },
     "hard": { "start": "or", "final": "royally" }
   },

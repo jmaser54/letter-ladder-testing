@@ -804,7 +804,7 @@ const HINTS_SCHEDULE = {
     "hard": { "start": "cornet", "final": "reconnect", "solution": ["cornet","concert","concrete","reconnect"] }
   },
   "2027-01-03": {
-    "easy": { "start": "on", "final": "crown", "solution": ["on","nor","corn","crown"] },
+    "easy": { "start": "no", "final": "crown", "solution": ["no","nor","corn","crown"] },
     "medium": { "start": "sin", "final": "basking", "solution": ["sin","sink","kings","asking","basking"] },
     "hard": { "start": "or", "final": "royally", "solution": ["or","oar","oral","royal","orally","royally"] }
   },
