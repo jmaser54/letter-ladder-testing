@@ -11,7 +11,7 @@
   const PATIENCE_MS = 10000;
 
   const css = `
-  .howto-overlay{ position:fixed; inset:0; background: rgba(0,0,0,0.7); display:flex; align-items:center; justify-content:center; z-index:500; padding:16px; }
+  .howto-overlay{ position:fixed; inset:0; background: rgba(0,0,0,0.7); display:flex; align-items:center; justify-content:center; z-index:1200; padding:16px; }
   .howto-overlay[data-howto-gate]{ z-index:2000; }
   /* Plain page colour while we wait to hear whether a remembered sign-in still holds. */
   .howto-overlay[data-howto-pending]{ background: var(--bg, #1B2A41); }

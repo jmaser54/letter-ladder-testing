@@ -89,9 +89,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     white-space: nowrap; /* always single line at this smaller size */
   }
   .brand .rung-i{ color: var(--ink); }
+  /* Layers, bottom to top (same numbers on index.html, game.html, howto.js):
+     page content: none · passing effects (confetti, climb, banners): 999-1001
+     header menus: 1100 · dialogs: 1200 (toast 1201) · onboarding gate: 2000.
+     Page content that needs position/transform must not set a z-index. */
   .account-widget{
     position: absolute; left: 0; top: 50%; transform: translateY(-50%);
     display: flex; align-items: center;
+    z-index: 1100; /* its transform traps the dropdown's own z-index, so the layer is set here */
   }
   .howto-icon-btn{
     position: absolute; left: 43px; top: 50%; transform: translateY(-50%); /* same spot as the game pages: right of the account icon */
@@ -121,13 +126,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .account-dropdown{
     position: absolute; top: calc(100% + 8px); left: 0;
     background: var(--bg-panel); border-radius: 12px; padding: 14px;
-    box-shadow: 0 12px 32px rgba(0,0,0,0.45); min-width: 180px; z-index: 200;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45); min-width: 180px;
+    width: max-content; max-width: min(280px, calc(100vw - 32px));
     text-align: left;
   }
   .account-dropdown-username{
     font-weight: 700; font-size: 0.95rem; color: var(--ink);
     padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid rgba(245,239,224,0.1);
-    word-break: break-word;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .account-dropdown a, .account-dropdown button.dropdown-item{
     display: block; color: var(--ink-dim); text-decoration:none; font-size: 0.88rem;
@@ -191,6 +197,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   button:active{ transform: scale(0.97); }
   .btn-primary{ background: var(--amber); color:#1B2A41; }
   .btn-ghost{ background: rgba(245,239,224,0.08); color: var(--ink); }
+  button[aria-busy="true"]{ opacity: 0.7; cursor: progress; }
 
   .past-puzzles-link{
     align-self: center; margin: 0 0 14px; font-size: 0.88rem; color: var(--ink-dim); text-align: center;
@@ -227,8 +234,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   /* Login/create overlay — reused from index.html */
   .confirm-overlay{
     position:fixed; inset:0; background:rgba(0,0,0,0.7);
-    display:flex; align-items:center; justify-content:center; z-index:500; padding:16px;
+    display:flex; align-items:center; justify-content:center; z-index:1200; padding:16px;
+    overflow-y:auto; /* short landscape screens: scroll instead of cutting the form off */
   }
+  .confirm-overlay > *{ margin:auto; }
   .leaderboard-prompt-card{
     background: var(--bg-panel); border-radius:18px; padding: 24px 22px;
     max-width:340px; width:100%; box-shadow: 0 20px 60px rgba(0,0,0,0.5);
@@ -315,7 +324,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     .logo-zone{ flex-basis: calc(107px + var(--flow, 0px)); }
   }
 </style>
-<script src="howto.js?v=2"></script>
+<script src="howto.js?v=3"></script>
 </head>
 <body>
 <script>window.LetterLadderHowTo && LetterLadderHowTo.gate();</script>
@@ -603,12 +612,21 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
     overlay.querySelector('#auth-cancel').addEventListener('click', ()=> overlay.remove());
 
-    overlay.querySelector('#auth-submit').addEventListener('click', async ()=>{
+    // One request at a time, with the button showing that it is working.
+    const submitBtn = overlay.querySelector('#auth-submit');
+    const idleLabel = submitBtn.textContent;
+    function setBusy(busy){
+      submitBtn.disabled = busy;
+      submitBtn.setAttribute('aria-busy', String(busy));
+      submitBtn.textContent = busy ? (isLogin ? 'Logging in…' : 'Creating account…') : idleLabel;
+    }
+    submitBtn.addEventListener('click', async ()=>{
       const errorEl = overlay.querySelector('#auth-error');
       const username = overlay.querySelector('#auth-username').value.trim();
       const password = overlay.querySelector('#auth-password').value;
       errorEl.textContent = '';
       if(!username || !password){ errorEl.textContent = 'Please fill in both fields.'; return; }
+      setBusy(true);
 
       // Reuse index.html's LetterLadderAuth if available (same session),
       // otherwise fall back to direct Firebase calls via a page reload.
@@ -767,6 +785,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           ? 'That username is already taken.'
           : err.message || 'Something went wrong. Please try again.';
         overlay.querySelector('#auth-error').textContent = msg;
+      }finally{
+        setBusy(false);
       }
     });
 

@@ -243,6 +243,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   button:active{ transform: scale(0.97); }
   .btn-primary{ background: var(--amber); color:#1B2A41; }
   .btn-ghost{ background: rgba(245,239,224,0.08); color: var(--ink); }
+  button[aria-busy="true"]{ opacity: 0.7; cursor: progress; }
   #hint-btn{ display:inline-flex; align-items:center; justify-content:center; padding: 10px 14px; }
 
   .feedback{ margin-top:8px; text-align:center; font-weight:600; min-height: 14px; flex-shrink:0; }
@@ -375,7 +376,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .hint-display:empty{ margin-top: 0; margin-bottom: 0; } /* no hint showing: no gap */
   .hint-display .hint-letters{ color: var(--amber); font-style:normal; font-weight:600; letter-spacing:0.04em; }
   /* Share modal — Variant B (share-modal-redesign.html), classes prefixed sm- */
-  .sm-scrim{ position:fixed; inset:0; z-index:1000; background:rgba(20,33,50,.66); display:flex; align-items:center; justify-content:center; padding:18px 14px; }
+  .sm-scrim{ position:fixed; inset:0; z-index:1200; background:rgba(20,33,50,.66); display:flex; align-items:center; justify-content:center; padding:18px 14px; }
   .sm-modal{ position:relative; width:100%; max-width:344px; background:#24384F; border:1px solid rgba(245,239,224,0.14); border-radius:24px; box-shadow:0 26px 60px rgba(0,0,0,.5); padding:22px 18px 18px; animation:sm-pop .32s cubic-bezier(.2,.9,.3,1.15); max-height:100%; overflow-y:auto; font-family:"Archivo", system-ui, -apple-system, sans-serif; color:#F5EFE0; -webkit-font-smoothing:antialiased; }
   @keyframes sm-pop{ from{ transform:scale(.96) translateY(10px); opacity:0 } to{ transform:none; opacity:1 } }
   @media (prefers-reduced-motion: reduce){ .sm-modal{ animation:none } }
@@ -412,7 +413,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .sm-btn-row.single{ grid-template-columns:1fr; }
   .sm-btn-secondary{ background:rgba(245,239,224,.05); color:#F5EFE0; border-color:rgba(245,239,224,0.14); padding:11px 8px; font-size:13.5px; }
   .sm-btn-secondary:hover{ border-color:#9FB3C8; }
-  .sm-toast{ position:fixed; left:50%; bottom:20px; transform:translate(-50%,16px); background:#F5EFE0; color:#1B2A41; padding:11px 17px; border-radius:999px; font-family:"Archivo", sans-serif; font-size:13.5px; font-weight:700; box-shadow:0 10px 28px rgba(0,0,0,.45); opacity:0; pointer-events:none; transition:opacity .25s ease, transform .25s ease; z-index:1001; max-width:88%; text-align:center; white-space:nowrap; }
+  .sm-toast{ position:fixed; left:50%; bottom:20px; transform:translate(-50%,16px); background:#F5EFE0; color:#1B2A41; padding:11px 17px; border-radius:999px; font-family:"Archivo", sans-serif; font-size:13.5px; font-weight:700; box-shadow:0 10px 28px rgba(0,0,0,.45); opacity:0; pointer-events:none; transition:opacity .25s ease, transform .25s ease; z-index:1201; max-width:88%; text-align:center; white-space:nowrap; }
   .sm-toast.show{ opacity:1; transform:translate(-50%,0); }
   @media (prefers-reduced-motion: reduce){ .sm-toast{ transition:none } }
 
@@ -439,8 +440,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .confirm-overlay{
     position: fixed; inset: 0; background: rgba(10,16,26,0.6);
     display: flex; align-items:center; justify-content:center;
-    z-index: 1000; padding: 20px;
+    z-index: 1200; padding: 20px;
+    overflow-y: auto; /* short landscape screens: scroll instead of cutting the form off */
   }
+  .confirm-overlay > *{ margin: auto; }
   .confirm-card{
     background: var(--bg-panel); border-radius: 16px; padding: 24px 22px;
     max-width: 340px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.5);
@@ -486,6 +489,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     font-family:'Fraunces',serif; font-weight:700; font-variant-numeric: tabular-nums;
     color: var(--amber); font-size: 0.8rem; white-space: nowrap;
   }
+  /* Layers, bottom to top (same numbers on index.html, game.html, howto.js):
+     page content: none · passing effects (confetti, climb, banners): 999-1001
+     header menus: 1100 · dialogs: 1200 (toast 1201) · onboarding gate: 2000.
+     Page content that needs position/transform must not set a z-index. */
   .account-widget{
     position: absolute; left: 0; top: 50%; transform: translateY(-50%);
     display: flex; align-items: center;
@@ -507,13 +514,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .account-dropdown{
     position: absolute; top: calc(100% + 8px); left: 0;
     background: var(--bg-panel); border-radius: 12px; padding: 14px;
-    box-shadow: 0 12px 32px rgba(0,0,0,0.45); min-width: 180px; z-index: 1100;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45); min-width: 180px;
+    width: max-content; max-width: min(280px, calc(100vw - 32px));
     text-align: left;
   }
   .account-dropdown-username{
     font-weight: 700; font-size: 0.95rem; color: var(--ink);
     padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid rgba(245,239,224,0.1);
-    word-break: break-word;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .account-dropdown a{
     display: block; color: var(--ink-dim); text-decoration:none; font-size: 0.88rem;
@@ -1009,7 +1017,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   };
   onAuthStateChanged(auth, user => window.LetterLadderHowTo?.authChanged(user));
 </script>
-<script src="howto.js?v=2"></script>
+<script src="howto.js?v=3"></script>
 </head>
 <body>
 <script>window.LetterLadderHowTo && LetterLadderHowTo.gate();</script>
@@ -1166,7 +1174,7 @@ function counter(str){
 // sliding across the control never triggers it. Used by the timer toggle,
 // where an accidental trigger silently turns the player's timer off.
 function bindTapAction(el, action, options){
-  let firedViaTouch = false;
+  let touchFiredAt = 0; // a touch that already ran the action: ignore only the click that comes right after it
   const ignoreMovedTouches = !!(options && options.ignoreMovedTouches);
   const TAP_MOVE_TOLERANCE_PX = 10;
   let touchStartX = 0, touchStartY = 0, touchMoved = false, suppressClickUntil = 0;
@@ -1200,12 +1208,12 @@ function bindTapAction(el, action, options){
       return;
     }
     e.preventDefault();
-    firedViaTouch = true;
+    touchFiredAt = Date.now();
     action();
   });
   el.addEventListener('mousedown', (e)=> e.preventDefault());
   el.addEventListener('click', ()=>{
-    if(firedViaTouch){ firedViaTouch = false; return; }
+    if(Date.now() - touchFiredAt < 800){ touchFiredAt = 0; return; }
     if(ignoreMovedTouches && Date.now() < suppressClickUntil) return;
     action();
   });
@@ -2378,7 +2386,15 @@ function showAccountForm(mode){
     });
   }
 
-  bindTapAction(overlay.querySelector('#acct-submit-btn'), async ()=>{
+  // One request at a time, with the button showing that it is working.
+  const idleLabel = submitBtnEl.textContent;
+  function setBusy(busy){
+    submitBtnEl.disabled = busy;
+    submitBtnEl.setAttribute('aria-busy', String(busy));
+    submitBtnEl.textContent = busy ? (isLogin ? 'Logging in…' : 'Creating account…') : idleLabel;
+  }
+  bindTapAction(submitBtnEl, async ()=>{
+    if(submitBtnEl.disabled) return;
     const username = overlay.querySelector('#acct-username-field').value.trim();
     const password = overlay.querySelector('#acct-password-field').value;
     if(!username || !password){
@@ -2386,6 +2402,7 @@ function showAccountForm(mode){
       return;
     }
     errorEl.textContent = '';
+    setBusy(true);
     const emailField = overlay.querySelector('#acct-email-field');
     // Save anon UID before account creation so backfill can delete old guest docs
     const currentUserBeforeCreate = window.LetterLadderAuth.getCurrentUser();
@@ -2396,16 +2413,19 @@ function showAccountForm(mode){
       ? await window.LetterLadderAuth.login(username, password)
       : await window.LetterLadderAuth.createAccount(username, password, emailField ? emailField.value : '');
     if(!result.success){
+      setBusy(false);
       errorEl.textContent = result.error;
       return;
     }
+    // Signed in: the button stays busy until the reload below.
     // Migrate guest localStorage keys BEFORE updating accountUsername,
     // so migrateGuestProgressToAccount sees accountScope as 'guest'.
     migrateGuestProgressToAccount(result.username);
     localStorage.setItem('letterladder:accountUsername', result.username);
     localStorage.setItem('letterladder:activeTier', 'easy');
     // Backfill scores and stats — runs for both login and create account.
-    await backfillGuestStatsAndScores(result.username);
+    try{ await backfillGuestStatsAndScores(result.username); }
+    catch(e){ console.error('Failed to carry guest progress over on login:', e); }
 
     // Pull this account's usual timer preference from the cloud, so
     // someone who always plays timed doesn't stay stuck on whatever was
