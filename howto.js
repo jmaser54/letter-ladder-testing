@@ -23,11 +23,11 @@
   .howto-close:hover{ background: rgba(245,239,224,0.2); }
   .htp-head{ display:flex; align-items:center; gap:10px; padding:0 36px 12px 0; border-bottom:1px solid rgba(245,239,224,0.18); }
   .htp-logo{ width:72px; height:72px; flex:none; margin:-6px -15px -6px -18px; /* trims the image's own clear border */ }
-  .htp-wordmark{ font-family:'Fraunces',serif; font-weight:700; font-size:1.35rem; line-height:1.1; }
+  .htp-wordmark{ font-family:'Fraunces',serif; font-weight:700; font-size:1.6rem; line-height:1.1; white-space:nowrap; }
   .htp-title{ font-family:'Fraunces',serif; font-weight:700; font-size:1.5rem; text-align:center; margin:14px 0 16px; }
   .htp-cols{ display:grid; grid-template-columns:minmax(0,1fr) 1px auto; column-gap:16px; }
   .htp-rule{ background: rgba(245,239,224,0.18); }
-  .htp-text{ margin:4px 0 0; line-height:1.6; font-size:1rem; }
+  .htp-text{ margin:0; align-self:center; line-height:1.6; font-size:1.1rem; }
   .htp-ladder{ display:flex; flex-direction:column-reverse; align-items:center; gap:3px; margin:0; padding:0; list-style:none; }
   .htp-rung{ font-family:'Fraunces',serif; font-weight:600; font-size:0.95rem; letter-spacing:0.05em; text-transform:uppercase; background:var(--rung); color:#1B2A41; width:104px; height:36px; line-height:36px; border-radius:7px; text-align:center; box-shadow:0 1px 2px rgba(0,0,0,0.25); }
   .htp-rung.htp-anchor{ background: var(--amber); }
@@ -40,7 +40,8 @@
     .howto-overlay{ padding:10px; }
     .howto-card{ padding:16px 14px 18px; }
     .htp-cols{ column-gap:10px; }
-    .htp-text{ font-size:0.92rem; }
+    .htp-text{ font-size:0.98rem; }
+    .htp-wordmark{ font-size:1.4rem; }
     .htp-rung{ width:88px; }
   }`;
   const style = document.createElement('style');
@@ -57,7 +58,7 @@
       <button type="button" class="howto-close" aria-label="Close">&times;</button>
       <div class="htp-head">
         <img class="htp-logo" src="logo-transparent.png" alt="">
-        <div class="htp-wordmark">Letter<br>Ladder</div>
+        <div class="htp-wordmark">Letter Ladder</div>
       </div>
       <h2 class="htp-title" id="htp-title">How to Play</h2>
       <div class="htp-cols">
