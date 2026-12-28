@@ -727,11 +727,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import {
     getFirestore, collection, doc, setDoc, getDoc, getDocFromServer, addDoc, deleteDoc,
-    query, where, orderBy, limit, getDocs, writeBatch, deleteField
+    query, where, orderBy, limit, getDocs, writeBatch
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   // Sign-in email protection: real emails are stored only encrypted with the
   // player's password (see email-crypto.js).
-  import { encryptEmail, isSyntheticEmail, looksLikeEmail, resolveSignInEmail, syncEncryptedEmail, ENCRYPTED_LOGIN_FAILED } from "./email-crypto.js?v=1";
+  import { encryptEmail, isSyntheticEmail, looksLikeEmail, resolveSignInEmail, signInResolved, isRefused, identifySignedInPlayer, saveEncryptedEmail } from "./email-crypto.js?v=2";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -840,27 +840,35 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   // `username` may also be the account's email address (signs in directly,
   // no lookup) - needed after a password reset, when the encrypted copy
   // was made with the old password.
+  // While login() checks whose account it signed in to, the page's own
+  // account loading waits (onAuthReady), so nothing is loaded from or synced
+  // to an account that turns out to be the wrong one.
+  let identityCheck = null;
   async function login(username, password){
+    let r = null, checked;
+    identityCheck = new Promise(resolve => { checked = resolve; });
+    const release = () => { identityCheck = null; checked(); };
     try{
-      const r = await resolveSignInEmail({ input: username, password, findPlayerByUsername, usernameToSyntheticEmail });
-      if(!r.email) return { success: false, error: ENCRYPTED_LOGIN_FAILED };
-      const cred = await signInWithEmailAndPassword(auth, r.email, password);
-      let name = r.player && r.player.username;
-      if(!name && r.via === 'email'){
-        try{ const own = await getDoc(doc(db, 'players', cred.user.uid)); if(own.exists()) name = own.data().username; }catch(e){}
-        if(!name){ await signOut(auth); return { success: false, error: 'No Letter Ladder account uses that email address.' }; }
-      }
-      name = name || username.trim();
+      r = await resolveSignInEmail({ input: username, password, findPlayerByUsername, usernameToSyntheticEmail });
+      if(!r.email) return { success: false, error: r.error };
+      const cred = await signInResolved(r, email => signInWithEmailAndPassword(auth, email, password));
+      const who = await identifySignedInPlayer({ uid: cred.user.uid, resolved: r, typed: username,
+        readPlayer: async uid => { const s = await getDoc(doc(db, 'players', uid)); return s.exists() ? s.data() : null; } });
+      if(who.error){ await signOut(auth); return { success: false, error: who.error }; }
+      release();
+      const name = who.username;
       // Accounts whose players doc went missing get it recreated here, so
-      // their leaderboard setting has a real document behind it.
-      try{ await ensurePlayerDoc(cred.user, name); }catch(e){ console.error('[leaderboard] could not check/backfill players doc on sign-in:', e); }
-      // Real email: keep only an encrypted copy (migrates a plain-text one,
-      // re-encrypts after a password reset).
-      try{ console.info('[account] sign-in email:', await syncEncryptedEmail({ user: cred.user, password, db, doc, getDoc, setDoc, deleteField })); }
-      catch(e){ console.error('[account] could not save the encrypted sign-in email:', e); }
+      // their leaderboard setting has a real document behind it. An existing
+      // record's sign-in fields are never touched by signing in.
+      try{
+        const made = await ensurePlayerDoc(cred.user, name);
+        if(made.status === 'backfilled') await saveEncryptedEmail({ user: cred.user, password, db, doc, getDoc, setDoc });
+      }catch(e){ console.error('[leaderboard] could not check/backfill players doc on sign-in:', e); }
       return { success: true, uid: cred.user.uid, username: name };
     }catch(error){
-      return { success: false, error: friendlyAuthError(error) };
+      return { success: false, error: (isRefused(error) && r && r.error) || friendlyAuthError(error) };
+    }finally{
+      release();
     }
   }
 
@@ -924,10 +932,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     };
     // Synthetic sign-in address only. A real email can't be written here -
     // it's stored encrypted with the password, which this backfill doesn't
-    // have; the next sign-in (login() calls syncEncryptedEmail) adds it.
+    // have. login() adds it when it is what triggered the rebuild; otherwise
+    // the player logs in with their email address.
     const signInEmail = user.email || usernameToSyntheticEmail(username);
     if(isSyntheticEmail(signInEmail)) data.authEmail = signInEmail;
-    else console.warn('[account] players doc recreated without its sign-in email; it is saved encrypted at the next sign-in');
+    else console.warn('[account] players doc recreated without its sign-in email (never stored readable)');
     await setDoc(ref, data, { merge: true });
     console.warn(`[leaderboard] players doc for "${username}" was missing - recreated with leaderboardVisible: true`);
     return { status: 'backfilled', data };
@@ -1011,7 +1020,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   window.LetterLadderAuth = {
     createAccount, login, playAsGuest, logOut, submitScore, requestPasswordReset,
     getCurrentUser: () => auth.currentUser,
-    onAuthReady: (callback) => onAuthStateChanged(auth, callback),
+    onAuthReady: (callback) => onAuthStateChanged(auth, user => identityCheck ? identityCheck.then(() => callback(user)) : callback(user)),
     db, doc, setDoc, getDoc, getDocFromServer, deleteDoc, collection, query, where, orderBy, limit, getDocs,
     ensurePlayerDoc, leaderboardVisibilityFor, repairHiddenEntries,
   };

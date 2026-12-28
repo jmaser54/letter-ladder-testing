@@ -643,10 +643,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       // want the user fully logged in before reaching the game, we do the
       // auth directly here using the same Firebase SDK we already imported.
       try{
-        const { getFirestore, collection, query, where, limit, getDocs, setDoc, getDoc, doc, deleteField } =
+        const { getFirestore, collection, query, where, limit, getDocs, setDoc, getDoc, doc } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
-        // Real sign-in emails are stored only encrypted with the password.
-        const { encryptEmail, isSyntheticEmail, resolveSignInEmail, syncEncryptedEmail, ENCRYPTED_LOGIN_FAILED } = await import('./email-crypto.js?v=1');
+        // Finds the sign-in address in every account record format.
+        const { encryptEmail, isSyntheticEmail, resolveSignInEmail, signInResolved, isRefused, identifySignedInPlayer } = await import('./email-crypto.js?v=2');
         const { createUserWithEmailAndPassword, signInWithEmailAndPassword } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
 
@@ -666,22 +666,18 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         if(isLogin){
           // Username (or an email typed in its place) -> the address to sign in with.
           const r = await resolveSignInEmail({ input: username, password, findPlayerByUsername, usernameToSyntheticEmail });
-          if(!r.email){ errorEl.textContent = ENCRYPTED_LOGIN_FAILED; return; }
+          if(!r.email){ errorEl.textContent = r.error; return; }
           // Save anon UID before signing in so backfill can delete old guest docs
           if(auth.currentUser && auth.currentUser.isAnonymous){
             sessionStorage.setItem('letterladder:anonUidForCleanup', auth.currentUser.uid);
           }
-          const cred = await signInWithEmailAndPassword(auth, r.email, password);
-          let loggedInUsername = r.player ? r.player.username : username;
-          if(r.via === 'email'){
-            const own = await getDoc(doc(db, 'players', cred.user.uid)).catch(() => null);
-            if(!own || !own.exists()){ await auth.signOut(); errorEl.textContent = 'No Letter Ladder account uses that email address.'; return; }
-            loggedInUsername = own.data().username;
-          }
-          // Real email: keep only an encrypted copy (migrates a plain-text one,
-          // re-encrypts after a password reset).
-          try{ console.info('[account] sign-in email:', await syncEncryptedEmail({ user: cred.user, password, db, doc, getDoc, setDoc, deleteField })); }
-          catch(e){ console.error('[account] could not save the encrypted sign-in email:', e); }
+          let cred;
+          try{ cred = await signInResolved(r, email => signInWithEmailAndPassword(auth, email, password)); }
+          catch(e){ if(r.error && isRefused(e)){ errorEl.textContent = r.error; return; } throw e; }
+          const who = await identifySignedInPlayer({ uid: cred.user.uid, resolved: r, typed: username,
+            readPlayer: async uid => { const s = await getDoc(doc(db, 'players', uid)); return s.exists() ? s.data() : null; } });
+          if(who.error){ await signOut(auth); errorEl.textContent = who.error; return; }
+          const loggedInUsername = who.username;
           localStorage.setItem('letterladder:accountUsername', loggedInUsername);
           // Migrate guest localStorage keys and signal game.html to backfill
           // scores/stats — same as the create account path.

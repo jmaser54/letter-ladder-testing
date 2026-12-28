@@ -2,8 +2,8 @@
 // document only encrypted with the player's password (email-crypto.js), so a
 // username lookup reveals no email. Covers sign-up, login by username (encrypted,
 // plain-text, synthetic), login with a typed email, wrong passwords, the
-// typed-email password reset (no document reads), re-encryption after a reset
-// or a password change, and migration of plain-text emails on sign-in.
+// typed-email password reset (no document reads) and re-encryption after a
+// password change. Signing in never changes a record: account-formats.test.js.
 const { newPage, run, assertEqual } = require('./helpers/harness');
 
 const DAY = '2026-11-12';
@@ -22,8 +22,8 @@ async function open(browser, base, { accounts = [], docs = {}, ls = LS } = {}){
 const db = page => page.evaluate(() => window.__FAKE_FB.docs || {});
 const signedIn = page => page.evaluate(() => (window.__FAKE_FB.user || {}).uid || null);
 // Decrypt in the page with the real module (WebCrypto), as the login does.
-const decrypt = (page, blob, password, uid = 'jeffuid') => page.evaluate(async ([b, p, u]) => (await import('/email-crypto.js?v=1')).decryptEmail(b, p, u), [blob, password, uid]);
-const encrypt = (page, email, password, uid = 'jeffuid') => page.evaluate(async ([e, p, u]) => (await import('/email-crypto.js?v=1')).encryptEmail(e, p, u), [email, password, uid]);
+const decrypt = (page, blob, password, uid = 'jeffuid') => page.evaluate(async ([b, p, u]) => (await import('/email-crypto.js?v=2')).decryptEmail(b, p, u), [blob, password, uid]);
+const encrypt = (page, email, password, uid = 'jeffuid') => page.evaluate(async ([e, p, u]) => (await import('/email-crypto.js?v=2')).encryptEmail(e, p, u), [email, password, uid]);
 
 // Home page log in / create account through the real UI.
 async function homeAuth(page, base, mode, { username, password, email }){
@@ -104,37 +104,8 @@ module.exports = run('Account sign-in email (encrypted)', [
     assertEqual([syn.success, await signedIn(page)], [false, null], 'synthetic account');
     await ctx.close();
   }],
-  ['signed-out read of a players document reveals no email (after sign-up, migration and re-encryption)', async ({ browser, base }) => {
-    const { ctx, page } = await open(browser, base, { accounts: [realAcct()], docs: playersDoc({ authEmail: EMAIL }) });
-    assertEqual(noEmailIn((await (async () => { await page.goto(base + '/about.html'); return db(page); })())['players/jeffuid']), false, 'before: plain-text email is readable (the leak)');
-    await gameReady(page, base);
-    await page.evaluate(() => window.LetterLadderAuth.login('JeffTest', 'secret123'));
-    const pdoc = (await db(page))['players/jeffuid'];
-    assertEqual([noEmailIn(pdoc), Object.keys(pdoc).sort()], [true, ['authEmailEnc', 'createdAt', 'leaderboardVisible', 'username', 'usernameLower']], `after: ${JSON.stringify(pdoc)}`);
-    await ctx.close();
-  }],
-  ['migration: a plain-text real email is replaced by an encrypted copy on sign-in (home and game page)', async ({ browser, base }) => {
-    for(const where of ['home', 'game']){
-      const { ctx, page, logs } = await open(browser, base, { accounts: [realAcct()], docs: playersDoc({ authEmail: EMAIL }) });
-      if(where === 'home') await homeAuth(page, base, 'login', { username: 'JeffTest', password: 'secret123' });
-      else { await gameReady(page, base); await page.evaluate(() => window.LetterLadderAuth.login('JeffTest', 'secret123')); }
-      const pdoc = (await db(page))['players/jeffuid'];
-      assertEqual([pdoc.authEmail, await decrypt(page, pdoc.authEmailEnc, 'secret123'), logs.some(l => /migrated plain-text email to encrypted/.test(l))], [undefined, EMAIL, true], `${where}: migrated`);
-      // a second sign-in leaves the up-to-date copy alone
-      const before = JSON.stringify(pdoc.authEmailEnc);
-      await page.evaluate(() => window.__FAKE_FB_WRITES = []);
-      if(where === 'game') await page.evaluate(() => window.LetterLadderAuth.login('JeffTest', 'secret123'));
-      else {
-        // sign out first (the signed-in menu has no "Log in"), then log in again
-        await page.evaluate(() => { const c = JSON.parse(sessionStorage.getItem('__fake_fb')); c.user = null; sessionStorage.setItem('__fake_fb', JSON.stringify(c)); localStorage.removeItem('letterladder:accountUsername'); });
-        await homeAuth(page, base, 'login', { username: 'JeffTest', password: 'secret123' });
-      }
-      assertEqual(JSON.stringify((await db(page))['players/jeffuid'].authEmailEnc), before, `${where}: not rewritten when up to date`);
-      await ctx.close();
-    }
-  }],
-  ['password reset: sent to the typed email with no document reads; next sign-in by email re-encrypts with the new password', async ({ browser, base }) => {
-    const { ctx, page, logs } = await open(browser, base, { accounts: [realAcct()] });
+  ['password reset: sent to the typed email with no document reads; then login by email works, and a password change on the profile page restores username login', async ({ browser, base }) => {
+    const { ctx, page } = await open(browser, base, { accounts: [realAcct()] });
     await page.goto(base + '/about.html');
     const blob = await encrypt(page, EMAIL, 'secret123');
     await page.evaluate(b => { window.__FAKE_FB.docs['players/jeffuid'] = { username: 'JeffTest', usernameLower: 'jefftest', authEmailEnc: b }; const c = JSON.parse(sessionStorage.getItem('__fake_fb')); c.docs = window.__FAKE_FB.docs; sessionStorage.setItem('__fake_fb', JSON.stringify(c)); }, blob);
@@ -157,9 +128,12 @@ module.exports = run('Account sign-in email (encrypted)', [
     assertEqual([byName.success, /log in with your email/.test(byName.error)], [false, true], 'username login after reset points to email login');
     const byEmail = await page.evaluate(e => window.LetterLadderAuth.login(e, 'brand-new-9'), EMAIL);
     const pdoc = (await db(page))['players/jeffuid'];
-    assertEqual([byEmail.success, byEmail.username, await decrypt(page, pdoc.authEmailEnc, 'brand-new-9'), await decrypt(page, pdoc.authEmailEnc, 'secret123'), logs.some(l => /re-encrypted with the current password/.test(l))], [true, 'JeffTest', EMAIL, null, true], 're-encrypted with the new password');
-    await page.evaluate(() => window.LetterLadderAuth.logOut());
-    assertEqual((await page.evaluate(() => window.LetterLadderAuth.login('JeffTest', 'brand-new-9'))).success, true, 'username login works again');
+    assertEqual([byEmail.success, byEmail.username, JSON.stringify(pdoc.authEmailEnc)], [true, 'JeffTest', JSON.stringify(blob)], 'signed in by email, record untouched');
+    await page.goto(base + '/profile.html'); await page.waitForSelector('#update-account-btn', { timeout: 10000 });
+    await page.fill('#new-password-field', 'chosen-again-5'); await page.click('#update-account-btn');
+    await page.waitForFunction(() => /Updated/.test((document.getElementById('pw-message') || {}).textContent || ''), null, { timeout: 10000 });
+    await gameReady(page, base); await page.evaluate(() => window.LetterLadderAuth.logOut());
+    assertEqual((await page.evaluate(() => window.LetterLadderAuth.login('JeffTest', 'chosen-again-5'))).success, true, 'username login works again');
     await ctx.close();
   }],
   ['changing the password on the profile page re-encrypts the email with the new password', async ({ browser, base }) => {
