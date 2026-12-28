@@ -158,13 +158,13 @@ module.exports = run('Leaderboard visibility', [
     assertEqual(logs.some(l => /entry NOT written - already on the board with 19\.9s/.test(l)), true, `logged: ${JSON.stringify(logs)}`);
     await ctx.close();
   }],
-  ['15.1s sequence: device remembers the account but its sign-in ended → no entry, loud log', async ({ browser, base }) => {
-    const { ctx, page, logs } = await open(browser, base, { user: null, docs: playersDoc() });
+  ['15.1s sequence: device remembers the account but its sign-in ended → asked to log in before playing (logging in: session-ended.test.js)', async ({ browser, base }) => {
+    const { ctx, page } = await open(browser, base, { user: null, docs: playersDoc() });
     await gameReady(page, base);
-    // As on the test site at 9:41: this browser still had the username saved, but Firebase had no signed-in user.
-    await solveEasy(page);
-    const entries = Object.keys(await db(page)).filter(k => k.startsWith('leaderboardEntries/'));
-    assertEqual([entries.length, logs.some(l => /^error: .*entry NOT written - not signed in to Firebase \(this device remembers account "Jeff_Test"/.test(l))], [0, true], `no entry; ${JSON.stringify(logs)}`);
+    // As on the test site at 9:41: this browser still had the username saved, but Firebase had no
+    // signed-in user. The solve then reached no leaderboard, without a word to the player.
+    await page.waitForSelector('#acct-username-field', { timeout: 5000 });
+    assertEqual([await page.inputValue('#acct-username-field'), await page.evaluate(() => localStorage.getItem('letterladder:accountUsername'))], [NAME, null], 'login form open, stale name gone');
     await ctx.close();
   }],
   ['daily check republishes hidden entries of a player who never opted out, never of one who did', async ({ browser, base }) => {

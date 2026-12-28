@@ -542,8 +542,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         container.appendChild(dropdown);
         dropdown.querySelector('#logout-btn').addEventListener('click', async ()=>{
           closeDropdown();
+          localStorage.removeItem('letterladder:accountUsername'); // first: this is a chosen log out (see onAuthStateChanged)
           await signOut(auth);
-          localStorage.removeItem('letterladder:accountUsername');
           localStorage.removeItem('letterladder:timerChoiceMade');
           localStorage.removeItem('letterladder:timerChoice');
           localStorage.removeItem('letterladder:activeTier');
@@ -925,6 +925,22 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   // ── auth state ─────────────────────────────────────────────────────────────
   onAuthStateChanged(auth, (user)=>{
     window.LetterLadderHowTo?.authChanged(user);
+    // Signed out without choosing to: Firebase ends every session when an email
+    // is confirmed or a password is reset. Ask for the login rather than let the
+    // player carry on as a guest without noticing.
+    const endedFor = (!user || user.isAnonymous) && localStorage.getItem('letterladder:accountUsername');
+    if(endedFor){
+      localStorage.removeItem('letterladder:accountUsername');
+      // Leftover guest progress goes too, as on Log out: logging back in would
+      // copy it over the account's own. (Kept if a new account still needs it.)
+      if(!sessionStorage.getItem('letterladder:pendingGuestBackfill')){
+        for(const k of Object.keys(localStorage)) if(k.startsWith('letterladder:guest:')) localStorage.removeItem(k);
+      }
+      if(!document.querySelector('.confirm-overlay')){
+        showAuthForm('login');
+        document.getElementById('auth-username').value = endedFor;
+      }
+    }
     renderAccountWidget(user);
     renderPlayButtons(user);
 

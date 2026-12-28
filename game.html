@@ -893,9 +893,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   }
 
   async function logOut(){
+    localStorage.removeItem('letterladder:accountUsername'); // first: this is a chosen log out (see endedFor below)
     await signOut(auth);
     accountScopeReady = false; // prevent post-logout syncs with stale accountScope
-    localStorage.removeItem('letterladder:accountUsername');
     localStorage.removeItem('letterladder:activeTier');
     localStorage.removeItem('letterladder:lastViewedDateKey');
   }
@@ -4814,6 +4814,19 @@ let ownerCheckDone = false;
   if(window.LetterLadderAuth){
     window.LetterLadderAuth.onAuthReady(async () => {
       const player = window.LetterLadderAuth.getCurrentUser();
+      // Signed out without choosing to: Firebase ends every session when an
+      // email is confirmed or a password is reset. The stale name is dropped (a
+      // result must never be filed half as them, half as a guest) and the login
+      // form opens below, so nobody carries on as a guest without noticing.
+      const endedFor = (!player || player.isAnonymous) && localStorage.getItem('letterladder:accountUsername');
+      if(endedFor){
+        localStorage.removeItem('letterladder:accountUsername');
+        // Leftover guest progress goes too, as on Log out: logging back in would
+        // copy it over the account's own. (Kept if a new account still needs it.)
+        if(!sessionStorage.getItem('letterladder:pendingGuestBackfill')){
+          for(const k of Object.keys(localStorage)) if(k.startsWith('letterladder:guest:')) localStorage.removeItem(k);
+        }
+      }
 
       // ── Step 1: Establish authoritative accountScope ─────────────────────
       // For real accounts: fetch username from Firestore (keyed by UID,
@@ -4941,6 +4954,10 @@ let ownerCheckDone = false;
 
       // ── Step 7: Non-critical UI and analytics ─────────────────────────────
       renderAccountWidget();
+      if(endedFor && !document.querySelector('.confirm-overlay')){
+        showAccountForm('login');
+        document.getElementById('acct-username-field').value = endedFor;
+      }
 
       // After signing up here with an email (the timer is paused while it shows).
       showSignupNoticeWhenClear();

@@ -18,6 +18,7 @@ NODE_PATH=$(npm root -g) node tests/leaderboard-visibility.test.js
 NODE_PATH=$(npm root -g) node tests/account-email.test.js
 NODE_PATH=$(npm root -g) node tests/email-confirmation.test.js
 NODE_PATH=$(npm root -g) node tests/username-login-private.test.js
+NODE_PATH=$(npm root -g) node tests/session-ended.test.js
 NODE_PATH=$(npm root -g) node tests/feedback-messages.test.js
 NODE_PATH=$(npm root -g) node tests/past-leaderboards-puzzles.test.js
 NODE_PATH=$(npm root -g) node tests/share-modal.test.js
