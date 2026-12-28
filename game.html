@@ -731,7 +731,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     query, where, orderBy, limit, getDocs, writeBatch
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   // Login for every account record format, and confirming emails (see email-crypto.js).
-  import { isSyntheticEmail, looksLikeEmail, signInPlayer, requestEmailConfirmation, showSignupNotice, saveEncryptedEmail } from "./email-crypto.js?v=3";
+  import { isSyntheticEmail, looksLikeEmail, signInPlayer, requestEmailConfirmation, showSignupNotice, refreshLoginCopies } from "./email-crypto.js?v=4";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -810,6 +810,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       // gave is attached by Firebase itself once they click the link in the
       // confirmation email - so a password reset can never go to an address
       // nobody has confirmed.
+      // Taken usernames have to be looked up: once a player confirms an email,
+      // Firebase no longer holds their username-only address.
+      if(await findPlayerByUsername(username)) throw { code: 'auth/email-already-in-use' };
       const registeredEmail = usernameToSyntheticEmail(username);
       const cred = await trace('account creation', createUserWithEmailAndPassword(auth, registeredEmail, password)); // TRACE
       // The player's chosen username, plus a lowercased copy for
@@ -824,7 +827,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       let emailSent = null; // no email given
       if(trimmedEmail){
         emailSent = await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: (user, to) => trace('confirmation request to Firebase', verifyBeforeUpdateEmail(user, to)), // TRACE
-          savePending: (uid, pendingEmail) => trace(pendingEmail ? 'pending email save' : 'pending email clear', setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })) });
+          savePending: (uid, pendingEmail) => trace(pendingEmail ? 'pending email save' : 'pending email clear', setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })
+            .then(() => refreshLoginCopies({ user: cred.user, password, db, doc, getDoc, setDoc }))) });
       }
       return { success: true, uid: cred.user.uid, username: username.trim(), emailSent };
     }catch(error){
@@ -842,7 +846,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     const release = () => { if(identityCheck === check) identityCheck = null; checked(); };
     try{
       // Handles every account record format, password resets and email
-      // changes, and never changes a record (see email-crypto.js).
+      // changes (see email-crypto.js).
       const r = await signInPlayer({ typed: username, password, findPlayerByUsername, usernameToSyntheticEmail,
         readPlayer: uid => getDoc(doc(db, 'players', uid)).then(s => s.exists() ? s.data() : null),
         readRecovery: uid => getDoc(doc(db, 'playerRecovery', uid)).then(s => s.exists() ? s.data() : null),
@@ -852,8 +856,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       // Accounts whose players doc went missing get it recreated here, so
       // their leaderboard setting has a real document behind it.
       try{
-        const made = await ensurePlayerDoc(r.user, r.username);
-        if(made.status === 'backfilled') await saveEncryptedEmail({ user: r.user, password, db, doc, getDoc, setDoc });
+        await ensurePlayerDoc(r.user, r.username);
+        await refreshLoginCopies({ user: r.user, password, db, doc, getDoc, setDoc });
       }catch(e){ console.error('[leaderboard] could not check/backfill players doc on sign-in:', e); }
       return { success: true, uid: r.user.uid, username: r.username };
     }catch(error){
@@ -4785,6 +4789,25 @@ async function pullStatsFromCloudIfNeeded(){
   }catch(e){}
 }
 
+// Shows the notice saved by a sign-up with an email, exactly once. If another
+// dialog is open (or the sign-up form is, just before its reload), it waits.
+let signupNoticeWaiting = null;
+function showSignupNoticeWhenClear(){
+  const notice = sessionStorage.getItem('letterladder:signupNotice');
+  if(notice && hasBlockingOverlay()){
+    if(!signupNoticeWaiting){
+      signupNoticeWaiting = new MutationObserver(showSignupNoticeWhenClear);
+      signupNoticeWaiting.observe(document.body, { childList: true });
+    }
+    return;
+  }
+  if(signupNoticeWaiting){ signupNoticeWaiting.disconnect(); signupNoticeWaiting = null; }
+  if(!notice) return;
+  sessionStorage.removeItem('letterladder:signupNotice');
+  window.LetterLadderAuth.showSignupNotice(notice === 'sent');
+  if(window.signupTrace) window.signupTrace(`dialog shown: ${notice === 'sent' ? 'success' : 'could not send'}`); // TRACE
+}
+
 let ownerCheckDone = false;
 (function waitForLetterLadderAuth(attemptsLeft){
   if(attemptsLeft === undefined) attemptsLeft = 100; // ~5 seconds total at 50ms intervals
@@ -4920,12 +4943,7 @@ let ownerCheckDone = false;
       renderAccountWidget();
 
       // After signing up here with an email (the timer is paused while it shows).
-      const signupNotice = sessionStorage.getItem('letterladder:signupNotice');
-      if(signupNotice && !hasBlockingOverlay()){ // not while the sign-up form is still open, just before the reload
-        sessionStorage.removeItem('letterladder:signupNotice');
-        window.LetterLadderAuth.showSignupNotice(signupNotice === 'sent');
-        if(window.signupTrace) window.signupTrace(`dialog shown: ${signupNotice === 'sent' ? 'success' : 'could not send'}`); // TRACE
-      }
+      showSignupNoticeWhenClear();
 
       // ── Step 8: Backfill (guest→account migration) ───────────────────────
       const pendingBackfill = sessionStorage.getItem('letterladder:pendingGuestBackfill');

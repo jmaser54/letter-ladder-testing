@@ -16,23 +16,28 @@
 //                 @letterladder.user if made on the home page; not personal).
 //                 Real emails in older records, and in ones made on a site
 //                 that doesn't have this file yet.
-//   authEmailEnc  a real email, encrypted as above. Accounts made here with an
-//                 email before 28 Dec 2026.
+//   authEmailEnc  a real email, encrypted as above, once it is the account's
+//                 sign-in address.
+//   pendingEmailEnc  a new real email, encrypted the same way, from when its
+//                 confirmation link is requested. Lets the username log in as
+//                 soon as the link is clicked.
 //   neither       records from before 30 Aug 2026, or rebuilt after going missing.
 //
-// Signing in NEVER changes these fields. The same records are used by every
-// deployed version of the site, and replacing authEmail with authEmailEnc
-// locks the player out of any version that can't read the new one.
+// authEmail is NEVER changed or removed after sign-up: the same records are used
+// by every deployed version of the site, and replacing it with authEmailEnc locks
+// the player out of any version that can't read the new one. The encrypted copies
+// are only ever added next to it (refreshLoginCopies).
 //
 // New accounts always start with a username-only address. An email given at
 // sign-up is attached only once the player confirms it (requestEmailConfirmation),
 // so Firebase never sends a password reset to an address nobody has confirmed.
 //
 // playerRecovery/{uid} holds the player's real email too: recoveryEmail once
-// confirmed, pendingEmail while it isn't. Login reads it when the address above
-// doesn't work, which is what lets a username log in after an email is confirmed
-// or a password is reset. If the database rules ever make that record owner-only,
-// login needs another way (a small server function) first.
+// confirmed, pendingEmail while it isn't. It is private, and login doesn't depend
+// on it: the encrypted copies above do that job. It is still tried last, for
+// accounts without a usable copy, for as long as the published rules allow it.
+// Without it, a player who has just reset their password (so the copies no longer
+// open) logs in with their email once; that saves new copies.
 //
 // Limit: this is only as strong as the password. A weak password can still
 // be guessed offline, one slow PBKDF2 guess at a time.
@@ -89,6 +94,7 @@ export async function decryptEmail(blob, password, uid){
 
 export const UNREADABLE_LOGIN = "We couldn't load this account's sign-in details. Please use the Contact page and we'll help.";
 export const WRONG_ACCOUNT = "We couldn't match that username to an account. Please use the Contact page and we'll help.";
+export const TRY_EMAIL = 'Username or password is incorrect. If you recently reset your password or changed your email, log in with your email address.';
 export const NO_ACCOUNT_FOR_EMAIL = 'No Letter Ladder account uses that email address.';
 
 const wrongPassword = () => Object.assign(new Error('Username or password is incorrect.'), { code: 'auth/invalid-credential' });
@@ -100,16 +106,16 @@ const has = v => v !== undefined && v !== null && v !== '';
 // An address is never made up for a record that has a sign-in field.
 //  1. authEmailEnc, if the password typed opens it.
 //  2. authEmail, as stored.
-//  3. The player's own playerRecovery record. This is what keeps username
-//     login working after a password reset (the encrypted copy only opens with
-//     the old password) and after an email change (Firebase switches to the new
-//     address when the player clicks the link in the email; authEmail and
-//     authEmailEnc still hold the old one, and pendingEmail the new one).
-//  4. Only for records with no sign-in field at all: the two addresses
+//  3. pendingEmailEnc: Firebase switches the account to the new address when the
+//     player clicks the link in the email, while 1 and 2 still hold the old one.
+//  4. The player's playerRecovery record, if the rules let it be read before
+//     signing in (after a password reset, the copies only open with the old one).
+//  5. Only for records with no sign-in field at all: the two addresses
 //     username-only accounts have been registered with.
 async function* addressesFor({ player, password, readRecovery }){
   if(has(player.authEmailEnc)) yield await decryptEmail(player.authEmailEnc, password, player.uid);
   yield player.authEmail;
+  if(has(player.pendingEmailEnc)) yield await decryptEmail(player.pendingEmailEnc, password, player.uid);
   yield player.recoveryEmail; // where records from before 30 Aug 2026 kept it
   const recovery = await readRecovery(player.uid);
   if(recovery){ yield recovery.recoveryEmail; yield recovery.pendingEmail; }
@@ -125,9 +131,9 @@ export async function signInPlayer({ typed, password, findPlayerByUsername, user
   const name = String(typed || '').trim();
   const byEmail = looksLikeEmail(name);
   const player = byEmail ? null : await findPlayerByUsername(name);
-  let lookupError = null;
+  let lookupError = null, recoveryPrivate = false;
   const addresses = player ? addressesFor({ player, password, readRecovery: uid => readRecovery(uid).catch(e => {
-    if(!e || e.code !== 'permission-denied') lookupError = e; // no permission = nothing to find there; anything else is a fault
+    if(e && e.code === 'permission-denied') recoveryPrivate = true; else lookupError = e; // private is normal; anything else is a fault
     return null;
   }) }) : [byEmail ? name : usernameToSyntheticEmail(name)];
 
@@ -143,6 +149,7 @@ export async function signInPlayer({ typed, password, findPlayerByUsername, user
   }
   if(!user){
     if(lookupError) throw lookupError;
+    if(player && recoveryPrivate) return { error: TRY_EMAIL };
     // A real encrypted copy that didn't open is a wrong password.
     if(refusal && !player && !byEmail) throw refusal; // unknown username: Firebase's own reason
     if(refusal || isEncryptedEmail(player.authEmailEnc)) throw wrongPassword();
@@ -200,18 +207,25 @@ export function showSignupNotice(sent){
   ok.focus({ preventScroll: true });
 }
 
-// The two moments an encrypted copy has to be made: the player changes their
-// password on the profile page (the old copy no longer
-// opens), or a missing record was just rebuilt at login. A readable authEmail
-// is left exactly as it is: it doesn't depend on the password, and converting
-// it would lock the player out of any site version that can't read the copy.
-export async function saveEncryptedEmail({ user, password, db, doc, getDoc, setDoc }){
-  if(!user || user.isAnonymous || !user.email || isSyntheticEmail(user.email)) return 'username-only account - nothing to encrypt';
-  const ref = doc(db, 'players', user.uid);
-  const snap = await getDoc(ref);
-  if(!snap.exists()) return 'no players document yet';
-  const data = snap.data();
-  if(data.authEmail && !data.authEmailEnc) return 'readable sign-in email left as it is';
-  await setDoc(ref, { authEmailEnc: await encryptEmail(user.email, password, user.uid) }, { merge: true });
-  return 'saved encrypted email';
+// Keeps the encrypted copies login needs up to date: the account's real address
+// (authEmailEnc) when authEmail isn't it, and a new address still waiting for its
+// link to be clicked (pendingEmailEnc). Called whenever the page has just had the
+// player's password: sign-up, login, and password or email changes in Profile.
+// Never touches authEmail, and writes nothing when the copies are already right.
+export async function refreshLoginCopies({ user, password, db, doc, getDoc, setDoc }){
+  if(!user || user.isAnonymous) return 'no account';
+  const read = async (name) => { const s = await getDoc(doc(db, name, user.uid)); return s.exists() ? s.data() : null; };
+  const [player, recovery] = await Promise.all([read('players'), read('playerRecovery')]);
+  if(!player) return 'no players document yet';
+  const clean = v => { const e = typeof v === 'string' ? v.trim().toLowerCase() : ''; return looksLikeEmail(e) && !isSyntheticEmail(e) ? e : null; };
+  const current = clean(user.email), waiting = clean(recovery && recovery.pendingEmail);
+  const changes = {};
+  if(current && current !== clean(player.authEmail) && await decryptEmail(player.authEmailEnc, password, user.uid) !== current)
+    changes.authEmailEnc = await encryptEmail(current, password, user.uid);
+  if(waiting && waiting !== current){
+    if(await decryptEmail(player.pendingEmailEnc, password, user.uid) !== waiting) changes.pendingEmailEnc = await encryptEmail(waiting, password, user.uid);
+  }else if(has(player.pendingEmailEnc)) changes.pendingEmailEnc = null;
+  if(!Object.keys(changes).length) return 'already up to date';
+  await setDoc(doc(db, 'players', user.uid), changes, { merge: true });
+  return 'saved: ' + Object.keys(changes).join(', ');
 }

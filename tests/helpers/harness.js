@@ -87,6 +87,10 @@ const STUBS = {
       if(cfg().verifyError) throw authError(cfg().verifyError);
       if(accounts().some(x => x.email === String(email).trim().toLowerCase())) throw authError('auth/email-already-in-use');
     }
+    export const EmailAuthProvider = { credential: (email, password) => ({ email, password }) };
+    export async function reauthenticateWithCredential(user, cred){
+      if(!accounts().some(x => x.uid === user.uid && x.email === cred.email && x.password === cred.password)) throw authError('auth/invalid-credential');
+    }
     export async function deleteUser(){}
   `,
   'firebase-firestore.js': `
@@ -113,6 +117,11 @@ const STUBS = {
       reads().push(ref.path);
       await wait();
       if(cfg().failReads) throw new Error('fake network failure');
+      // recoveryPrivate: firestore.rules as in this repo (the owner only).
+      if(cfg().recoveryPrivate && ref.path.startsWith('playerRecovery/')){
+        const me = JSON.parse(sessionStorage.getItem('__fake_fb') || '{}').user;
+        if(!me || 'playerRecovery/' + me.uid !== ref.path) throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+      }
       const fp = cfg().failReadPaths;
       if(fp && fp[ref.path] > 0){ fp[ref.path]--; throw new Error('fake read failure for ' + ref.path); }
       const d = clone(store()[ref.path]);

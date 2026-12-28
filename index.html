@@ -649,7 +649,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         const { getFirestore, collection, query, where, limit, getDocs, setDoc, getDoc, doc } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
         // Finds the sign-in address in every account record format.
-        const { signInPlayer, looksLikeEmail, requestEmailConfirmation, showSignupNotice } = await import('./email-crypto.js?v=3');
+        const { signInPlayer, looksLikeEmail, requestEmailConfirmation, showSignupNotice, refreshLoginCopies } = await import('./email-crypto.js?v=4');
         const { createUserWithEmailAndPassword, signInWithEmailAndPassword, verifyBeforeUpdateEmail } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
 
@@ -676,6 +676,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             readRecovery: uid => getDoc(doc(db, 'playerRecovery', uid)).then(s => s.exists() ? s.data() : null),
             signIn: email => signInWithEmailAndPassword(auth, email, password), signOut: () => signOut(auth) });
           if(r.error){ errorEl.textContent = r.error; return; }
+          await refreshLoginCopies({ user: r.user, password, db, doc, getDoc, setDoc }).catch(e => console.error('[account] could not update the encrypted sign-in email:', e));
           // A new email is confirmed once Firebase signs the player in under it;
           // only then is it the recovery email (game.html Step 10 does the same).
           const recoveryRef = doc(db, 'playerRecovery', r.user.uid);
@@ -775,7 +776,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           sessionStorage.setItem('letterladder:pendingGuestBackfill', username.trim());
 
           const emailSent = trimmedEmail ? await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: (user, to) => trace('confirmation request to Firebase', verifyBeforeUpdateEmail(user, to)), // TRACE
-            savePending: (uid, pendingEmail) => trace(pendingEmail ? 'pending email save' : 'pending email clear', setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })) }) : null;
+            savePending: (uid, pendingEmail) => trace(pendingEmail ? 'pending email save' : 'pending email clear', setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })
+              .then(() => refreshLoginCopies({ user: cred.user, password, db, doc, getDoc, setDoc }))) }) : null;
           overlay.remove();
           if(emailSent !== null) showSignupNotice(emailSent);
           trace(emailSent === null ? 'no dialog: no email was given' : `dialog shown: ${emailSent ? 'success' : 'could not send'}`); // TRACE

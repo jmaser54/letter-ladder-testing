@@ -71,7 +71,8 @@ module.exports = run('Menus, layers and the login button', [
     await page.waitForFunction(s => /incorrect/i.test(document.querySelector(s).textContent), e, { timeout: 5000 }); await page.waitForTimeout(900);
     assertEqual([await lookups(page) - before, await page.$eval(b, x => [x.disabled, x.textContent])], [1, [false, 'Log in']], 'one request, ready again');
     await page.fill(p, 'secret123'); await press(b); await page.waitForSelector('#account-icon-btn.has-account', { timeout: 8000 });
-    assertEqual(await page.$(b).then(Boolean), false, 'logged in with one press'); await ctx.close();
+    await page.waitForSelector(b, { state: 'detached', timeout: 8000 }); // logged in with one press (the game page reloads)
+    await ctx.close();
   }])),
   ...['index', 'game'].map(pg => [`${pg}: after a tapped attempt fails, the first press of Go/Enter works, and repeats send nothing`, async ({ browser, base }) => {
     const { ctx, page, press } = await open(browser, base, pg, SCREENS[0], { fake: LOGIN() }); const [u, p, b, e] = FORM[pg];

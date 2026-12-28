@@ -1,5 +1,5 @@
 // Every account record format can log in, on both pages, through the real login
-// form, and signing in never changes a record. Testing and Live share the account
+// form, and signing in never changes a readable address. Testing and Live share the account
 // records: when signing in replaced a readable authEmail with authEmailEnc, the
 // player was locked out of the site that couldn't read it. The login is the one
 // reviewed for Live (3310735). Made-up accounts and the in-browser fake Firebase only.
@@ -41,7 +41,16 @@ async function attempt(browser, base, { accounts, docs, user = 'Pat', pw = PW, f
     const r = await login(page, pg, user, pw);
     assertEqual([r.uid, r.name], expected.uid ? [expected.uid, expected.name || 'Pat'] : [null, null], `${pg}: who is signed in (error "${r.error}")`);
     if(expected.error) assertEqual(expected.error.test(r.error), true, `${pg}: message "${r.error}"`);
-    if(expected.promotes){ const only = o => Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith('players/'))); assertEqual([only(r.players), r.accounts, r.writes.filter(w => w.startsWith('players/'))], [only(docs), accounts, []], `${pg}: records and accounts untouched`); }
+    if(expected.uid){
+      // Signing in may only add or renew the encrypted copies; the rest of the record,
+      // readable sign-in address included, and every account stay as they were.
+      const me = 'players/' + r.uid, waiting = 'playerRecovery/' + r.uid;
+      const rest = o => Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith('players/')).map(([k, { authEmailEnc, pendingEmailEnc, ...v }]) => [k, v]));
+      assertEqual([rest(r.players), r.accounts, r.writes.filter(w => ![me, 'playerRecovery/' + r.uid].includes(w))], [rest(docs), accounts, []], `${pg}: records and accounts untouched`);
+      const mine = r.players[me], email = accounts.find(a => a.uid === r.uid).email, { decryptEmail } = await crypto_;
+      if(mine.authEmail !== email && !email.includes('letterladder')) assertEqual(await decryptEmail(mine.authEmailEnc, pw, r.uid), email, `${pg}: private copy of the sign-in address`);
+      else assertEqual([mine, r.writes.filter(w => w !== waiting && !docs[waiting])], [(docs[waiting] || {}).pendingEmail ? mine : docs[me], []], `${pg}: nothing to add`);
+    }
     else assertEqual([r.players, r.accounts, r.writes], [docs, accounts, []], `${pg}: records and accounts untouched`);
     assertEqual(/email address/i.test(r.error), false, `${pg}: never told to use an email instead: "${r.error}"`);
     await ctx.close();

@@ -43,7 +43,7 @@ module.exports = run('Sign-up email confirmation', [
       assertEqual([s.name, s.accounts.length, recovery(s), s.notice], ['NewOne', 1, { pendingEmail: pending }, FAILED], `${pg} ${code}`);
       // adding it from Profile works
       await page.evaluate(() => { const c = JSON.parse(sessionStorage.getItem('__fake_fb')); delete c.verifyError; sessionStorage.setItem('__fake_fb', JSON.stringify(c)); });
-      await page.goto(base + '/profile.html'); await page.waitForSelector('#update-account-btn'); await page.fill('#recovery-email-field', EMAIL); await page.click('#update-account-btn');
+      await page.goto(base + '/profile.html'); await page.waitForSelector('#update-account-btn'); await page.fill('#recovery-email-field', EMAIL); await page.fill('#current-password-field', PW); await page.click('#update-account-btn');
       await page.waitForFunction(() => document.getElementById('pw-message').textContent); assertEqual(/Check .* for a link/.test(await page.textContent('#pw-message')), true, pg + ' profile'); await ctx.close();
     }
   }],
@@ -68,6 +68,24 @@ module.exports = run('Sign-up email confirmation', [
       if(pg === 'index') await page.click('#play-btn-initial'); else await page.reload();
       await page.waitForFunction(() => typeof accountScopeReady !== 'undefined' && accountScopeReady === true, null, { timeout: 15000 }); await page.waitForTimeout(600);
       assertEqual([await page.evaluate(() => accountScope), await page.$('#signup-notice'), await page.$$eval('.rung, [id^="rung-input-"]', x => x.length > 0)], ['NewOne', null, true], pg + ' playing'); await ctx.close();
+    }
+  }],
+  ['a notice held back by another dialog appears once that dialog closes, and only once', async ({ browser, base }) => {
+    for(const [flag, want] of [['sent', SENT], ['failed', FAILED]]) for(const cls of ['confirm-overlay', 'howto-overlay']){
+      const { ctx, page } = await newPage(browser, { fake: { user: { uid: 'u1', email: 'p@players.letterladder.io', isAnonymous: false }, docs: { 'players/u1': { username: 'Pat', usernameLower: 'pat', authEmail: 'p@players.letterladder.io' } } }, localStorage: { 'letterladder:accountUsername': 'Pat' } });
+      // The other dialog is there before the page's start-up check, and a second one replaces it.
+      await page.addInitScript(([f, c]) => { if(sessionStorage.getItem('t_once')) return; sessionStorage.setItem('t_once', '1'); sessionStorage.setItem('letterladder:signupNotice', f);
+        document.addEventListener('DOMContentLoaded', () => { const d = document.createElement('div'); d.className = c; d.id = 'other'; document.body.appendChild(d); }); window.__shown = 0;
+        new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if(n.querySelector && n.querySelector('#signup-notice')) window.__shown++; }))).observe(document, { childList: true, subtree: true }); }, [flag, cls]);
+      await page.goto(base + '/game.html'); await page.waitForFunction(() => window.LetterLadderAuth && accountScopeReady === true, null, { timeout: 15000 }); await page.waitForTimeout(500);
+      assertEqual([await page.$('#signup-notice'), await page.evaluate(() => sessionStorage.getItem('letterladder:signupNotice'))], [null, flag], 'waiting');
+      await page.evaluate(() => { const next = document.createElement('div'); next.className = 'confirm-overlay'; next.id = 'next'; document.getElementById('other').remove(); document.body.appendChild(next); }); await page.waitForTimeout(150);
+      assertEqual(await page.$('#signup-notice'), null, 'still waiting while another dialog takes over');
+      await page.evaluate(() => document.getElementById('next').remove()); await page.waitForSelector('#signup-notice'); assertEqual(await page.textContent('#signup-notice'), want, 'text');
+      assertEqual(await page.evaluate(() => localStorage.getItem(timerStartKey(activeTier))), null, 'timer paused behind it');
+      await page.click('#signup-notice-ok'); await page.evaluate(() => { const d = document.createElement('div'); d.className = 'confirm-overlay'; document.body.appendChild(d); setTimeout(() => d.remove(), 100); }); await page.waitForTimeout(400);
+      assertEqual([await page.evaluate(() => window.__shown), await page.$('#signup-notice'), await page.evaluate(() => localStorage.getItem(timerStartKey(activeTier)) !== null)], [1, null, true], 'once; timer runs again');
+      await page.reload(); await page.waitForFunction(() => window.LetterLadderAuth && accountScopeReady === true, null, { timeout: 15000 }); await page.waitForTimeout(300); assertEqual(await page.$('#signup-notice'), null, 'not after a reload'); await ctx.close();
     }
   }],
 ]).then(failed => process.exit(failed ? 1 : 0));

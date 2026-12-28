@@ -23,8 +23,8 @@ async function open(browser, base, { accounts = [], docs = {}, ls = LS } = {}){
 const db = page => page.evaluate(() => window.__FAKE_FB.docs || {});
 const signedIn = page => page.evaluate(() => (window.__FAKE_FB.user || {}).uid || null);
 // Decrypt in the page with the real module (WebCrypto), as the login does.
-const decrypt = (page, blob, password, uid = 'jeffuid') => page.evaluate(async ([b, p, u]) => (await import('/email-crypto.js?v=3')).decryptEmail(b, p, u), [blob, password, uid]);
-const encrypt = (page, email, password, uid = 'jeffuid') => page.evaluate(async ([e, p, u]) => (await import('/email-crypto.js?v=3')).encryptEmail(e, p, u), [email, password, uid]);
+const decrypt = (page, blob, password, uid = 'jeffuid') => page.evaluate(async ([b, p, u]) => (await import('/email-crypto.js?v=4')).decryptEmail(b, p, u), [blob, password, uid]);
+const encrypt = (page, email, password, uid = 'jeffuid') => page.evaluate(async ([e, p, u]) => (await import('/email-crypto.js?v=4')).encryptEmail(e, p, u), [email, password, uid]);
 
 // Home page log in / create account through the real UI.
 async function homeAuth(page, base, mode, { username, password, email }){
@@ -111,7 +111,7 @@ module.exports = run('Account sign-in email (encrypted)', [
     await page.evaluate(() => window.LetterLadderAuth.logOut());
     const byEmail = await page.evaluate(e => window.LetterLadderAuth.login(e, 'brand-new-9'), EMAIL);
     const pdoc = (await db(page))['players/jeffuid'];
-    assertEqual([byEmail.success, byEmail.username, JSON.stringify(pdoc.authEmailEnc)], [true, 'JeffTest', JSON.stringify(blob)], 'signed in by email, record untouched');
+    assertEqual([byEmail.success, byEmail.username, await decrypt(page, pdoc.authEmailEnc, 'brand-new-9')], [true, 'JeffTest', EMAIL], 'signed in by email, private copy renewed for the new password');
     await page.goto(base + '/profile.html'); await page.waitForSelector('#update-account-btn', { timeout: 10000 });
     await page.fill('#new-password-field', 'chosen-again-5'); await page.click('#update-account-btn');
     await page.waitForFunction(() => /Updated/.test((document.getElementById('pw-message') || {}).textContent || ''), null, { timeout: 10000 });

@@ -69,6 +69,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(245,239,224,0.15);
     background: rgba(245,239,224,0.06); color: var(--ink); font-size: 0.95rem;
   }
+  .form-field[hidden]{ display:none; }
   .form-message{ font-size: 0.82rem; margin-bottom: 10px; min-height: 1.1em; }
   .form-message.is-error{ color: #D9705F; }
   .form-message.is-success{ color: #F5EFE0; }
@@ -103,10 +104,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import { getAuth, onAuthStateChanged, updatePassword, verifyBeforeUpdateEmail, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { getAuth, onAuthStateChanged, updatePassword, verifyBeforeUpdateEmail, signOut, reauthenticateWithCredential, EmailAuthProvider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import { getFirestore, doc, getDoc, getDocFromServer, setDoc, collection, query, where, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   // Real sign-in emails are stored only encrypted with the password.
-  import { isSyntheticEmail, saveEncryptedEmail } from "./email-crypto.js?v=3";
+  import { isSyntheticEmail, refreshLoginCopies } from "./email-crypto.js?v=4";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -134,6 +135,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     if(code === 'auth/requires-recent-login') return 'For security, please log out and back in, then try again right after logging in.';
     if(code === 'auth/email-already-in-use') return 'That email is already in use on another account.';
     if(code === 'auth/invalid-email') return 'That email address doesn\'t look valid.';
+    if(code === 'auth/invalid-credential' || code === 'auth/wrong-password') return 'Your current password is incorrect.';
     if(code === 'auth/weak-password') return 'Password should be at least 6 characters.';
     if(code === 'auth/too-many-requests') return 'Too many attempts - please wait a moment and try again.';
     return 'Something went wrong. Please try again.';
@@ -189,12 +191,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <input type="password" class="form-field" id="new-password-field" placeholder="New password" autocomplete="new-password">
         <input type="email" class="form-field" id="recovery-email-field" placeholder="Email (optional)" autocomplete="email" value="${existingEmail}">
         <div class="form-hint">Your email will only be used for password recovery purposes</div>
+        <input type="password" class="form-field" id="current-password-field" placeholder="Current password" autocomplete="current-password" hidden>
         <button type="button" class="btn-primary" id="update-account-btn">Update</button>
       </div>
       <div class="page-footer">
         <a href="delete-account.html">Delete Account</a>
       </div>
     `;
+
+    // Changing the email needs the player's password: the new address is saved
+    // encrypted with it, so their username still logs in once it's confirmed.
+    // Asked for only then, and not when a new password is being set as well.
+    const emailField = document.getElementById('recovery-email-field'), currentField = document.getElementById('current-password-field');
+    const needsCurrentPassword = () => { const typed = emailField.value.trim(); return !!typed && typed !== existingEmail && !document.getElementById('new-password-field').value; };
+    for(const el of [emailField, document.getElementById('new-password-field')]) el.addEventListener('input', () => { currentField.hidden = !needsCurrentPassword(); });
 
     document.getElementById('update-account-btn').addEventListener('click', async () => {
       const messageEl = document.getElementById('pw-message');
@@ -214,15 +224,23 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         return;
       }
 
+      if(needsCurrentPassword() && !currentField.value){
+        currentField.hidden = false;
+        messageEl.classList.add('is-error');
+        messageEl.textContent = 'Enter your current password to change your email.';
+        return;
+      }
+
       const updates = [];
+      const refreshCopies = (password) => refreshLoginCopies({ user, password, db, doc, getDoc, setDoc })
+        .catch(e => console.error('[account] could not update the encrypted sign-in email:', e));
       try{
         if(newPassword){
           await updatePassword(user, newPassword);
           updates.push('password');
-          // An encrypted sign-in email was made with the old password: save it
-          // again with the new one so username login keeps working.
-          try{ console.info('[account] sign-in email:', await saveEncryptedEmail({ user, password: newPassword, db, doc, getDoc, setDoc })); }
-          catch(e){ console.error('[account] could not re-encrypt the sign-in email after the password change:', e); }
+          // Encrypted copies were made with the old password: save them again
+          // with the new one so username login keeps working.
+          await refreshCopies(newPassword);
         }
         let emailVerificationSent = false;
         if(newEmail && newEmail !== existingEmail){
@@ -236,8 +254,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           // The new address is tracked separately as "pending" instead,
           // and only promoted to recoveryEmail once it's genuinely
           // confirmed (checked elsewhere, on login).
+          if(!newPassword) await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, currentField.value));
           await verifyBeforeUpdateEmail(user, newEmail);
           await setDoc(doc(db, 'playerRecovery', user.uid), { pendingEmail: newEmail }, { merge: true });
+          await refreshCopies(newPassword || currentField.value);
           emailVerificationSent = true;
         }
         messageEl.classList.add('is-success');
@@ -246,6 +266,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         if(emailVerificationSent) messageParts.push(`Check ${newEmail} for a link to confirm your new email.`);
         messageEl.textContent = messageParts.join(' ');
         document.getElementById('new-password-field').value = '';
+        currentField.value = ''; currentField.hidden = true;
       }catch(err){
         console.error('Profile update failed:', err && err.code, err && err.message);
         messageEl.classList.add('is-error');
