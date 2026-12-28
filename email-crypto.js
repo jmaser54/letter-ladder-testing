@@ -184,7 +184,7 @@ export async function requestEmailConfirmation({ user, email, verify, savePendin
     return false;
   }
 }
-export const EMAIL_SENT = 'Account created! We sent a link to confirm your email. It may take several minutes, so check your spam folder. You can\u2019t reset your password by email until you confirm. You may need to log in again afterward.';
+export const EMAIL_SENT = 'Account created! Check your inbox or spam folder for a confirmation link.';
 export const EMAIL_NOT_SENT = 'Account created, but we couldn\u2019t send the confirmation email. You can add your email from Profile.';
 export function showSignupNotice(sent){
   const overlay = document.createElement('div');

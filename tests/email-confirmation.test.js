@@ -6,7 +6,7 @@ const { newPage, run, assertEqual } = require('./helpers/harness');
 const PW = 'made-up-pass-1', PAGES = ['index', 'game'], EMAIL = 'New.Player@Example.com';
 const FORM = { index: ['#auth-username', '#auth-password', '#auth-email', '#auth-submit', '#auth-error'], game: ['#acct-username-field', '#acct-password-field', '#acct-email-field', '#acct-submit-btn', '#acct-form-error'] };
 const SYN = { index: 'newone@letterladder.user', game: 'newone@players.letterladder.io' };
-const SENT = 'Account created! We sent a link to confirm your email. It may take several minutes, so check your spam folder. You can’t reset your password by email until you confirm. You may need to log in again afterward.';
+const SENT = 'Account created! Check your inbox or spam folder for a confirmation link.';
 const FAILED = 'Account created, but we couldn’t send the confirmation email. You can add your email from Profile.';
 
 async function signUp(browser, base, pg, { email = '', username = 'NewOne', fake = {}, mobile = false } = {}){
