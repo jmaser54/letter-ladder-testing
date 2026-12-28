@@ -16,6 +16,7 @@ NODE_PATH=$(npm root -g) node tests/timer-clock-touch.test.js
 NODE_PATH=$(npm root -g) node tests/leaderboard-escaping.test.js
 NODE_PATH=$(npm root -g) node tests/leaderboard-visibility.test.js
 NODE_PATH=$(npm root -g) node tests/account-email.test.js
+NODE_PATH=$(npm root -g) node tests/email-confirmation.test.js
 NODE_PATH=$(npm root -g) node tests/feedback-messages.test.js
 NODE_PATH=$(npm root -g) node tests/past-leaderboards-puzzles.test.js
 NODE_PATH=$(npm root -g) node tests/share-modal.test.js

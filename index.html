@@ -646,8 +646,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         const { getFirestore, collection, query, where, limit, getDocs, setDoc, getDoc, doc } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
         // Finds the sign-in address in every account record format.
-        const { encryptEmail, isSyntheticEmail, resolveSignInEmail, signInResolved, isRefused, identifySignedInPlayer } = await import('./email-crypto.js?v=2');
-        const { createUserWithEmailAndPassword, signInWithEmailAndPassword } =
+        const { signInPlayer, looksLikeEmail, requestEmailConfirmation, showSignupNotice } = await import('./email-crypto.js?v=3');
+        const { createUserWithEmailAndPassword, signInWithEmailAndPassword, verifyBeforeUpdateEmail } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
 
         const db = getFirestore(app);
@@ -660,24 +660,27 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           const snap = await getDocs(q);
           if(snap.empty) return null;
           const d = snap.docs[0];
-          return { uid: d.id, ...d.data() };
+          return { ...d.data(), uid: d.id }; // uid last: always the record's real ID
         }
 
         if(isLogin){
-          // Username (or an email typed in its place) -> the address to sign in with.
-          const r = await resolveSignInEmail({ input: username, password, findPlayerByUsername, usernameToSyntheticEmail });
-          if(!r.email){ errorEl.textContent = r.error; return; }
           // Save anon UID before signing in so backfill can delete old guest docs
           if(auth.currentUser && auth.currentUser.isAnonymous){
             sessionStorage.setItem('letterladder:anonUidForCleanup', auth.currentUser.uid);
           }
-          let cred;
-          try{ cred = await signInResolved(r, email => signInWithEmailAndPassword(auth, email, password)); }
-          catch(e){ if(r.error && isRefused(e)){ errorEl.textContent = r.error; return; } throw e; }
-          const who = await identifySignedInPlayer({ uid: cred.user.uid, resolved: r, typed: username,
-            readPlayer: async uid => { const s = await getDoc(doc(db, 'players', uid)); return s.exists() ? s.data() : null; } });
-          if(who.error){ await signOut(auth); errorEl.textContent = who.error; return; }
-          const loggedInUsername = who.username;
+          const r = await signInPlayer({ typed: username, password, findPlayerByUsername, usernameToSyntheticEmail,
+            readPlayer: uid => getDoc(doc(db, 'players', uid)).then(s => s.exists() ? s.data() : null),
+            readRecovery: uid => getDoc(doc(db, 'playerRecovery', uid)).then(s => s.exists() ? s.data() : null),
+            signIn: email => signInWithEmailAndPassword(auth, email, password), signOut: () => signOut(auth) });
+          if(r.error){ errorEl.textContent = r.error; return; }
+          // A new email is confirmed once Firebase signs the player in under it;
+          // only then is it the recovery email (game.html Step 10 does the same).
+          const recoveryRef = doc(db, 'playerRecovery', r.user.uid);
+          getDoc(recoveryRef).then(s => {
+            const pending = s.exists() && s.data().pendingEmail;
+            if(pending && r.user.email === pending.trim().toLowerCase()) return setDoc(recoveryRef, { recoveryEmail: pending, pendingEmail: null }, { merge: true });
+          }).catch(() => {});
+          const loggedInUsername = r.username;
           localStorage.setItem('letterladder:accountUsername', loggedInUsername);
           // Migrate guest localStorage keys and signal game.html to backfill
           // scores/stats — same as the create account path.
@@ -728,7 +731,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
           const email = (overlay.querySelector('#auth-email') || {}).value || '';
           const trimmedEmail = email.trim();
-          const registeredEmail = trimmedEmail || usernameToSyntheticEmail(username);
+          if(trimmedEmail && !looksLikeEmail(trimmedEmail)){ errorEl.textContent = 'Please enter a valid email address, or leave it blank.'; return; }
+          // Always the username-only address: an email is attached once confirmed.
+          const registeredEmail = usernameToSyntheticEmail(username);
           // Save the anonymous UID before account creation so the backfill
           // can delete the old guest score docs from the leaderboard.
           if(auth.currentUser && auth.currentUser.isAnonymous){
@@ -736,19 +741,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           }
 
           const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
-          // Synthetic sign-in address in plain text (not personal); a real
-          // email only encrypted with the password just chosen.
-          const playerDoc = {
+          await setDoc(doc(db, 'players', cred.user.uid), {
             username: username.trim(),
             usernameLower: normalizeUsername(username),
             createdAt: Date.now(),
-          };
-          if(isSyntheticEmail(registeredEmail)) playerDoc.authEmail = registeredEmail;
-          else playerDoc.authEmailEnc = await encryptEmail(registeredEmail, password, cred.user.uid);
-          await setDoc(doc(db, 'players', cred.user.uid), playerDoc);
-          if(trimmedEmail){
-            await setDoc(doc(db, 'playerRecovery', cred.user.uid), { recoveryEmail: trimmedEmail });
-          }
+            authEmail: registeredEmail,
+          });
           localStorage.setItem('letterladder:accountUsername', username.trim());
 
           // Migrate all guest-scoped localStorage keys to the new account
@@ -773,7 +771,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           // (stats counting + score re-submission under the real username).
           sessionStorage.setItem('letterladder:pendingGuestBackfill', username.trim());
 
+          const emailSent = trimmedEmail ? await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: verifyBeforeUpdateEmail,
+            savePending: (uid, pendingEmail) => setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true }) }) : null;
           overlay.remove();
+          if(emailSent !== null) showSignupNotice(emailSent);
           // Stay on landing page — backfill runs when user navigates to game.html via Play.
           renderAccountWidget(auth.currentUser);
           renderPlayButtons(auth.currentUser);
@@ -783,6 +784,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           ? 'Incorrect username or password.'
           : err.code === 'auth/email-already-in-use'
           ? 'That username is already taken.'
+          : err.code === 'auth/invalid-email'
+          ? 'That username has characters that aren\'t allowed - try letters and numbers only.'
           : err.message || 'Something went wrong. Please try again.';
         overlay.querySelector('#auth-error').textContent = msg;
       }finally{

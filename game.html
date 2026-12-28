@@ -723,15 +723,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import {
     getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-    signInAnonymously, signOut, onAuthStateChanged, sendPasswordResetEmail
+    signInAnonymously, signOut, onAuthStateChanged, sendPasswordResetEmail, verifyBeforeUpdateEmail
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import {
     getFirestore, collection, doc, setDoc, getDoc, getDocFromServer, addDoc, deleteDoc,
     query, where, orderBy, limit, getDocs, writeBatch
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-  // Sign-in email protection: real emails are stored only encrypted with the
-  // player's password (see email-crypto.js).
-  import { encryptEmail, isSyntheticEmail, looksLikeEmail, resolveSignInEmail, signInResolved, isRefused, identifySignedInPlayer, saveEncryptedEmail } from "./email-crypto.js?v=2";
+  // Login for every account record format, and confirming emails (see email-crypto.js).
+  import { isSyntheticEmail, looksLikeEmail, signInPlayer, requestEmailConfirmation, showSignupNotice, saveEncryptedEmail } from "./email-crypto.js?v=3";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -765,7 +764,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     const snap = await getDocs(q);
     if(snap.empty) return null;
     const docSnap = snap.docs[0];
-    return { uid: docSnap.id, ...docSnap.data() };
+    return { ...docSnap.data(), uid: docSnap.id }; // uid last: always the record's real ID
   }
 
   // Firebase's raw error codes and messages talk about "email" throughout,
@@ -801,72 +800,61 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     }
     try{
       const trimmedEmail = recoveryEmail && recoveryEmail.trim();
-      // If a real email was provided, register the actual Firebase account
-      // under that email directly - this is what makes Firebase's own,
-      // genuine password-reset email actually reach them, since Firebase
-      // always sends it to whatever email is genuinely registered on the
-      // account. Without one, there's no real inbox to deliver a reset
-      // link to, so that account falls back to the synthetic,
-      // un-recoverable email as before.
-      const registeredEmail = trimmedEmail || usernameToSyntheticEmail(username);
+      if(trimmedEmail && !looksLikeEmail(trimmedEmail)){
+        return { success: false, error: 'Please enter a valid email address, or leave it blank.' };
+      }
+      // Always registered under the username-only address. An email the player
+      // gave is attached by Firebase itself once they click the link in the
+      // confirmation email - so a password reset can never go to an address
+      // nobody has confirmed.
+      const registeredEmail = usernameToSyntheticEmail(username);
       const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
-      // Store the player's real, human-chosen username alongside their
-      // account, plus a lowercased copy for case-insensitive lookups (the
-      // synthetic-email path got this for free by always lowercasing;
-      // this keeps that same behavior now that login may need to look
-      // this record up directly instead of just computing an email).
-      // The sign-in address login needs before the player is signed in:
-      // a synthetic address is kept as authEmail (it's not personal); a
-      // real email is kept only encrypted with the password just chosen
-      // (authEmailEnc), never in plain text.
-      const playerDoc = {
+      // The player's chosen username, plus a lowercased copy for
+      // case-insensitive lookups. authEmail is the address login needs before
+      // the player is signed in (username-only, so not personal).
+      await setDoc(doc(db, 'players', cred.user.uid), {
         username: username.trim(),
         usernameLower: normalizeUsername(username),
         createdAt: Date.now(),
-      };
-      if(isSyntheticEmail(registeredEmail)) playerDoc.authEmail = registeredEmail;
-      else playerDoc.authEmailEnc = await encryptEmail(registeredEmail, password, cred.user.uid);
-      await setDoc(doc(db, 'players', cred.user.uid), playerDoc);
+        authEmail: registeredEmail,
+      });
+      let emailSent = null; // no email given
       if(trimmedEmail){
-        // Personal recovery email lives in its own owner-only collection.
-        await setDoc(doc(db, 'playerRecovery', cred.user.uid), { recoveryEmail: trimmedEmail });
+        emailSent = await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: verifyBeforeUpdateEmail,
+          savePending: (uid, pendingEmail) => setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true }) });
       }
-      return { success: true, uid: cred.user.uid, username: username.trim() };
+      return { success: true, uid: cred.user.uid, username: username.trim(), emailSent };
     }catch(error){
       return { success: false, error: friendlyAuthError(error) };
     }
   }
 
-  // `username` may also be the account's email address (signs in directly,
-  // no lookup) - needed after a password reset, when the encrypted copy
-  // was made with the old password.
   // While login() checks whose account it signed in to, the page's own
   // account loading waits (onAuthReady), so nothing is loaded from or synced
   // to an account that turns out to be the wrong one.
   let identityCheck = null;
   async function login(username, password){
-    let r = null, checked;
-    identityCheck = new Promise(resolve => { checked = resolve; });
-    const release = () => { identityCheck = null; checked(); };
+    let checked;
+    const check = identityCheck = new Promise(resolve => { checked = resolve; });
+    const release = () => { if(identityCheck === check) identityCheck = null; checked(); };
     try{
-      r = await resolveSignInEmail({ input: username, password, findPlayerByUsername, usernameToSyntheticEmail });
-      if(!r.email) return { success: false, error: r.error };
-      const cred = await signInResolved(r, email => signInWithEmailAndPassword(auth, email, password));
-      const who = await identifySignedInPlayer({ uid: cred.user.uid, resolved: r, typed: username,
-        readPlayer: async uid => { const s = await getDoc(doc(db, 'players', uid)); return s.exists() ? s.data() : null; } });
-      if(who.error){ await signOut(auth); return { success: false, error: who.error }; }
+      // Handles every account record format, password resets and email
+      // changes, and never changes a record (see email-crypto.js).
+      const r = await signInPlayer({ typed: username, password, findPlayerByUsername, usernameToSyntheticEmail,
+        readPlayer: uid => getDoc(doc(db, 'players', uid)).then(s => s.exists() ? s.data() : null),
+        readRecovery: uid => getDoc(doc(db, 'playerRecovery', uid)).then(s => s.exists() ? s.data() : null),
+        signIn: email => signInWithEmailAndPassword(auth, email, password), signOut: () => signOut(auth) });
+      if(r.error) return { success: false, error: r.error };
       release();
-      const name = who.username;
       // Accounts whose players doc went missing get it recreated here, so
-      // their leaderboard setting has a real document behind it. An existing
-      // record's sign-in fields are never touched by signing in.
+      // their leaderboard setting has a real document behind it.
       try{
-        const made = await ensurePlayerDoc(cred.user, name);
-        if(made.status === 'backfilled') await saveEncryptedEmail({ user: cred.user, password, db, doc, getDoc, setDoc });
+        const made = await ensurePlayerDoc(r.user, r.username);
+        if(made.status === 'backfilled') await saveEncryptedEmail({ user: r.user, password, db, doc, getDoc, setDoc });
       }catch(e){ console.error('[leaderboard] could not check/backfill players doc on sign-in:', e); }
-      return { success: true, uid: cred.user.uid, username: name };
+      return { success: true, uid: r.user.uid, username: r.username };
     }catch(error){
-      return { success: false, error: (isRefused(error) && r && r.error) || friendlyAuthError(error) };
+      return { success: false, error: friendlyAuthError(error) };
     }finally{
       release();
     }
@@ -1018,7 +1006,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   // Exposed on window since this lives in its own ES module scope,
   // separate from the game's main (non-module) script.
   window.LetterLadderAuth = {
-    createAccount, login, playAsGuest, logOut, submitScore, requestPasswordReset,
+    createAccount, login, playAsGuest, logOut, submitScore, requestPasswordReset, showSignupNotice,
     getCurrentUser: () => auth.currentUser,
     onAuthReady: (callback) => onAuthStateChanged(auth, user => identityCheck ? identityCheck.then(() => callback(user)) : callback(user)),
     db, doc, setDoc, getDoc, getDocFromServer, deleteDoc, collection, query, where, orderBy, limit, getDocs,
@@ -2464,6 +2452,8 @@ function showAccountForm(mode){
       console.error('Failed to pull timer preference on login:', e);
     }
 
+    // Sign-up with an email: the page says how it went once it has reloaded.
+    if(typeof result.emailSent === 'boolean') sessionStorage.setItem('letterladder:signupNotice', result.emailSent ? 'sent' : 'failed');
     window.location.reload();
   });
 }
@@ -4924,6 +4914,13 @@ let ownerCheckDone = false;
       // ── Step 7: Non-critical UI and analytics ─────────────────────────────
       renderAccountWidget();
 
+      // After signing up here with an email (the timer is paused while it shows).
+      const signupNotice = sessionStorage.getItem('letterladder:signupNotice');
+      if(signupNotice && !hasBlockingOverlay()){ // not while the sign-up form is still open, just before the reload
+        sessionStorage.removeItem('letterladder:signupNotice');
+        window.LetterLadderAuth.showSignupNotice(signupNotice === 'sent');
+      }
+
       // ── Step 8: Backfill (guest→account migration) ───────────────────────
       const pendingBackfill = sessionStorage.getItem('letterladder:pendingGuestBackfill');
       if(pendingBackfill){
@@ -4951,7 +4948,7 @@ let ownerCheckDone = false;
           );
           if(recoverySnap.exists()){
             const data = recoverySnap.data();
-            if(data.pendingEmail && player2.email === data.pendingEmail){
+            if(data.pendingEmail && player2.email === data.pendingEmail.trim().toLowerCase()){ // Firebase lowercases
               await window.LetterLadderAuth.setDoc(
                 window.LetterLadderAuth.doc(window.LetterLadderAuth.db, 'playerRecovery', player2.uid),
                 { recoveryEmail: data.pendingEmail, pendingEmail: null },

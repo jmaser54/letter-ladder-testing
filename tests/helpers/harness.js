@@ -79,7 +79,14 @@ const STUBS = {
     export async function updatePassword(user, password){
       const acct = accounts().find(x => x.uid === user.uid); if(acct){ acct.password = password; persistCfg(c => { c.accounts = accounts(); }); }
     }
-    export async function verifyBeforeUpdateEmail(){}
+    // Records each confirmation request (address, and pendingEmail at that moment).
+    // __FAKE_FB.verifyError makes Firebase refuse with that code.
+    export async function verifyBeforeUpdateEmail(user, email){
+      const rec = ((window.__FAKE_FB.docs || {})['playerRecovery/' + user.uid] || {}).pendingEmail || null;
+      const sent = JSON.parse(sessionStorage.getItem('__fake_verifies') || '[]'); sent.push([email, rec]); sessionStorage.setItem('__fake_verifies', JSON.stringify(sent));
+      if(cfg().verifyError) throw authError(cfg().verifyError);
+      if(accounts().some(x => x.email === String(email).trim().toLowerCase())) throw authError('auth/email-already-in-use');
+    }
     export async function deleteUser(){}
   `,
   'firebase-firestore.js': `

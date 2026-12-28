@@ -16,12 +16,23 @@
 //                 @letterladder.user if made on the home page; not personal).
 //                 Real emails in older records, and in ones made on a site
 //                 that doesn't have this file yet.
-//   authEmailEnc  a real email, encrypted as above. New accounts here.
+//   authEmailEnc  a real email, encrypted as above. Accounts made here with an
+//                 email before 28 Dec 2026.
 //   neither       records from before 30 Aug 2026, or rebuilt after going missing.
 //
 // Signing in NEVER changes these fields. The same records are used by every
 // deployed version of the site, and replacing authEmail with authEmailEnc
 // locks the player out of any version that can't read the new one.
+//
+// New accounts always start with a username-only address. An email given at
+// sign-up is attached only once the player confirms it (requestEmailConfirmation),
+// so Firebase never sends a password reset to an address nobody has confirmed.
+//
+// playerRecovery/{uid} holds the player's real email too: recoveryEmail once
+// confirmed, pendingEmail while it isn't. Login reads it when the address above
+// doesn't work, which is what lets a username log in after an email is confirmed
+// or a password is reset. If the database rules ever make that record owner-only,
+// login needs another way (a small server function) first.
 //
 // Limit: this is only as strong as the password. A weak password can still
 // be guessed offline, one slow PBKDF2 guess at a time.
@@ -76,65 +87,121 @@ export async function decryptEmail(blob, password, uid){
   }
 }
 
-export const ENCRYPTED_LOGIN_FAILED = "Username or password is incorrect. If you've reset your password recently, log in with your email address instead.";
-export const UNREADABLE_LOGIN = "We couldn't read this account's sign-in details. Please log in with your email address instead.";
-export const WRONG_ACCOUNT = "We couldn't match that username to your account. Please log in with your email address instead.";
+export const UNREADABLE_LOGIN = "We couldn't load this account's sign-in details. Please use the Contact page and we'll help.";
+export const WRONG_ACCOUNT = "We couldn't match that username to an account. Please use the Contact page and we'll help.";
 export const NO_ACCOUNT_FOR_EMAIL = 'No Letter Ladder account uses that email address.';
 
-// Works out which address to sign in with: { email, player, via, error }.
-// No email means stop and show `error`; an address is never made up for a
-// record that has a sign-in field we can't use.
-//  - An email typed into the username box: used as-is, no lookup.
-//  - authEmailEnc: decrypted with the password just typed. Fails on a wrong
-//    password, or after a password reset (log in with the email instead).
-//  - authEmail: used as stored.
-//  - A record with no sign-in field: the address username-only accounts were
-//    registered with. Sign-up has used two, so both are tried (alsoTry);
-//    identifySignedInPlayer then checks it really is this record's account.
-//  - No record at all: this page's own username-only address, as always.
-export async function resolveSignInEmail({ input, password, findPlayerByUsername, usernameToSyntheticEmail }){
-  const typed = String(input || '').trim();
-  if(looksLikeEmail(typed)) return { email: typed, player: null, via: 'email' };
-  const player = await findPlayerByUsername(typed);
-  const has = field => !!player && player[field] !== undefined && player[field] !== null && player[field] !== '';
-  if(has('authEmailEnc')){
-    const email = await decryptEmail(player.authEmailEnc, password, player.uid);
-    if(email) return { email, player, via: 'encrypted' };
-    if(!has('authEmail')) return { email: null, player, via: 'encrypted', error: isEncryptedEmail(player.authEmailEnc) ? ENCRYPTED_LOGIN_FAILED : UNREADABLE_LOGIN };
-  }
-  if(has('authEmail')){
-    if(typeof player.authEmail !== 'string' || !looksLikeEmail(player.authEmail)) return { email: null, player, via: 'unrecognized', error: UNREADABLE_LOGIN };
-    return { email: player.authEmail, player, via: isSyntheticEmail(player.authEmail) ? 'synthetic' : 'plain' };
-  }
-  if(player) return { email: player.usernameLower + SYNTHETIC_DOMAINS[0], alsoTry: player.usernameLower + SYNTHETIC_DOMAINS[1], player, via: 'registered', error: ENCRYPTED_LOGIN_FAILED };
-  return { email: usernameToSyntheticEmail(typed), player: null, via: 'registered' };
-}
-
+const wrongPassword = () => Object.assign(new Error('Username or password is incorrect.'), { code: 'auth/invalid-credential' });
 // Firebase said no to this address and password (not a network or other error).
-export const isRefused = e => ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found'].includes(e && e.code);
+const isRefused = e => ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(e && e.code);
+const has = v => v !== undefined && v !== null && v !== '';
 
-// Signs in with the address resolveSignInEmail found.
-export async function signInResolved(resolved, signIn){
-  try{ return await signIn(resolved.email); }
-  catch(e){ if(!resolved.alsoTry || !isRefused(e)) throw e; }
-  return signIn(resolved.alsoTry);
+// The addresses this record's account may be registered under, best first.
+// An address is never made up for a record that has a sign-in field.
+//  1. authEmailEnc, if the password typed opens it.
+//  2. authEmail, as stored.
+//  3. The player's own playerRecovery record. This is what keeps username
+//     login working after a password reset (the encrypted copy only opens with
+//     the old password) and after an email change (Firebase switches to the new
+//     address when the player clicks the link in the email; authEmail and
+//     authEmailEnc still hold the old one, and pendingEmail the new one).
+//  4. Only for records with no sign-in field at all: the two addresses
+//     username-only accounts have been registered with.
+async function* addressesFor({ player, password, readRecovery }){
+  if(has(player.authEmailEnc)) yield await decryptEmail(player.authEmailEnc, password, player.uid);
+  yield player.authEmail;
+  yield player.recoveryEmail; // where records from before 30 Aug 2026 kept it
+  const recovery = await readRecovery(player.uid);
+  if(recovery){ yield recovery.recoveryEmail; yield recovery.pendingEmail; }
+  if(!has(player.authEmailEnc) && !has(player.authEmail)) for(const domain of SYNTHETIC_DOMAINS) yield player.usernameLower + domain;
 }
 
-// After Firebase accepts the password: whose account is it? The signed-in
-// account must be the one the username led to (or, if two records share a
-// username, one whose own record has that username). Returns { username } or
-// { error }; on an error the caller must sign out again.
-export async function identifySignedInPlayer({ uid, resolved, typed, readPlayer }){
-  const { player, via } = resolved;
-  if(player && player.uid === uid) return { username: player.username };
-  const own = await readPlayer(uid).catch(() => null);
-  if(via === 'email') return own && own.username ? { username: own.username } : { error: NO_ACCOUNT_FOR_EMAIL };
-  if(player) return own && own.username && own.usernameLower === player.usernameLower ? { username: own.username } : { error: WRONG_ACCOUNT };
-  return { username: (own && own.username) || String(typed).trim() };
+// The whole login, for both pages: typed name + password -> the signed-in
+// player. Returns { username, user }, or { error } to show; throws Firebase's
+// own error for a wrong password, no connection and so on. Never writes.
+//   readPlayer(uid), readRecovery(uid): that record's data, or null
+//   signIn(email): Firebase sign-in with the typed password
+export async function signInPlayer({ typed, password, findPlayerByUsername, usernameToSyntheticEmail, readPlayer, readRecovery, signIn, signOut }){
+  const name = String(typed || '').trim();
+  const byEmail = looksLikeEmail(name);
+  const player = byEmail ? null : await findPlayerByUsername(name);
+  let lookupError = null;
+  const addresses = player ? addressesFor({ player, password, readRecovery: uid => readRecovery(uid).catch(e => {
+    if(!e || e.code !== 'permission-denied') lookupError = e; // no permission = nothing to find there; anything else is a fault
+    return null;
+  }) }) : [byEmail ? name : usernameToSyntheticEmail(name)];
+
+  const tried = new Set();
+  let user = null, refusal = null;
+  for await (const address of addresses){
+    if(player && (typeof address !== 'string' || !looksLikeEmail(address))) continue;
+    const email = address.trim().toLowerCase();
+    if(tried.has(email)) continue;
+    tried.add(email);
+    try{ user = (await signIn(email)).user; break; }
+    catch(e){ if(!isRefused(e)) throw e; refusal = e; }
+  }
+  if(!user){
+    if(lookupError) throw lookupError;
+    // A real encrypted copy that didn't open is a wrong password.
+    if(refusal && !player && !byEmail) throw refusal; // unknown username: Firebase's own reason
+    if(refusal || isEncryptedEmail(player.authEmailEnc)) throw wrongPassword();
+    return { error: UNREADABLE_LOGIN };
+  }
+
+  // Whose account is it? A username only ever signs in to the exact account
+  // its record belongs to; anything else is signed straight out again.
+  if(player){
+    if(player.uid === user.uid) return { username: player.username, user };
+    await signOut();
+    return { error: WRONG_ACCOUNT };
+  }
+  const own = await readPlayer(user.uid).catch(() => null);
+  if(own && own.username) return { username: own.username, user };
+  if(!byEmail) return { username: name, user }; // username-only account whose record is missing
+  await signOut();
+  return { error: NO_ACCOUNT_FOR_EMAIL };
 }
 
-// For the two moments the encrypted copy has to be made outside sign-up: the
-// player changes their password on the profile page (the old copy no longer
+// Sign-up with an email, on both pages, after the account and its players record
+// exist: ask Firebase to send the confirmation link, the same way the profile page
+// does for a new email. Firebase switches the account to the address only when the
+// link is clicked. Never throws: returns whether the link was requested, and the
+// account works either way.
+//   verify(user, email): Firebase's verifyBeforeUpdateEmail
+//   savePending(uid, email or null): writes pendingEmail in playerRecovery
+export async function requestEmailConfirmation({ user, email, verify, savePending }){
+  try{
+    // Saved first: once the link is clicked, username login needs to find it.
+    await savePending(user.uid, email);
+    await verify(user, email);
+    return true;
+  }catch(e){
+    console.error('[account] could not request the confirmation email:', e);
+    // Firebase said no: the address isn't pending. (If only the connection failed,
+    // the link may still have gone out, so it is kept.)
+    if(!e || e.code !== 'auth/network-request-failed') await savePending(user.uid, null).catch(() => {});
+    return false;
+  }
+}
+export const EMAIL_SENT = 'Account created! We sent a link to confirm your email. It may take several minutes, so check your spam folder. You can\u2019t reset your password by email until you confirm. You may need to log in again afterward.';
+export const EMAIL_NOT_SENT = 'Account created, but we couldn\u2019t send the confirmation email. You can add your email from Profile.';
+export function showSignupNotice(sent){
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-overlay'; // also pauses the game's timer
+  overlay.innerHTML = `
+    <div class="leaderboard-prompt-card" role="dialog" aria-modal="true" aria-labelledby="signup-notice">
+      <p id="signup-notice" style="margin:0 0 18px; text-align:center; font-size:0.95rem; line-height:1.5;">${sent ? EMAIL_SENT : EMAIL_NOT_SENT}</p>
+      <div class="leaderboard-prompt-actions"><button type="button" class="btn-primary" id="signup-notice-ok">OK</button></div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const ok = overlay.querySelector('#signup-notice-ok');
+  ok.addEventListener('click', () => overlay.remove());
+  ok.focus({ preventScroll: true });
+}
+
+// The two moments an encrypted copy has to be made: the player changes their
+// password on the profile page (the old copy no longer
 // opens), or a missing record was just rebuilt at login. A readable authEmail
 // is left exactly as it is: it doesn't depend on the password, and converting
 // it would lock the player out of any site version that can't read the copy.

@@ -1,9 +1,10 @@
 // Sign-in email protection: a real sign-in email is stored in the players
 // document only encrypted with the player's password (email-crypto.js), so a
-// username lookup reveals no email. Covers sign-up, login by username (encrypted,
+// username lookup reveals no email. Covers login by username (encrypted,
 // plain-text, synthetic), login with a typed email, wrong passwords, the
 // typed-email password reset (no document reads) and re-encryption after a
 // password change. Signing in never changes a record: account-formats.test.js.
+// Sign-up with an email: email-confirmation.test.js.
 const { newPage, run, assertEqual } = require('./helpers/harness');
 
 const DAY = '2026-11-12';
@@ -22,8 +23,8 @@ async function open(browser, base, { accounts = [], docs = {}, ls = LS } = {}){
 const db = page => page.evaluate(() => window.__FAKE_FB.docs || {});
 const signedIn = page => page.evaluate(() => (window.__FAKE_FB.user || {}).uid || null);
 // Decrypt in the page with the real module (WebCrypto), as the login does.
-const decrypt = (page, blob, password, uid = 'jeffuid') => page.evaluate(async ([b, p, u]) => (await import('/email-crypto.js?v=2')).decryptEmail(b, p, u), [blob, password, uid]);
-const encrypt = (page, email, password, uid = 'jeffuid') => page.evaluate(async ([e, p, u]) => (await import('/email-crypto.js?v=2')).encryptEmail(e, p, u), [email, password, uid]);
+const decrypt = (page, blob, password, uid = 'jeffuid') => page.evaluate(async ([b, p, u]) => (await import('/email-crypto.js?v=3')).decryptEmail(b, p, u), [blob, password, uid]);
+const encrypt = (page, email, password, uid = 'jeffuid') => page.evaluate(async ([e, p, u]) => (await import('/email-crypto.js?v=3')).encryptEmail(e, p, u), [email, password, uid]);
 
 // Home page log in / create account through the real UI.
 async function homeAuth(page, base, mode, { username, password, email }){
@@ -42,31 +43,12 @@ async function gameReady(page, base){
 const noEmailIn = (obj, email = EMAIL) => { const j = JSON.stringify(obj).toLowerCase(); return !j.includes(email.toLowerCase()) && !j.includes(email.split('@')[0].toLowerCase()) && !j.includes('@example.com'); };
 
 module.exports = run('Account sign-in email (encrypted)', [
-  ['sign-up with a real email (home page): players doc holds only an encrypted copy; Auth account and recovery keep the real email', async ({ browser, base }) => {
-    const { ctx, page } = await open(browser, base);
-    const r = await homeAuth(page, base, 'create', { username: 'NewPlayer', password: 'hunter22', email: 'New.Player@Example.com' });
-    assertEqual([r.username, r.error], ['NewPlayer', ''], 'account created');
-    const d = await db(page); const accts = await page.evaluate(() => window.__FAKE_FB.accounts);
-    const uid = accts[0].uid, pdoc = d[`players/${uid}`];
-    assertEqual([accts[0].email, pdoc.authEmail, typeof pdoc.authEmailEnc, d[`playerRecovery/${uid}`].recoveryEmail], ['new.player@example.com', undefined, 'object', 'New.Player@Example.com'], 'where the email lives');
-    assertEqual(noEmailIn(pdoc, 'new.player@example.com'), true, `players doc reveals no email: ${JSON.stringify(pdoc)}`);
-    assertEqual([await decrypt(page, pdoc.authEmailEnc, 'hunter22', uid), await decrypt(page, pdoc.authEmailEnc, 'wrong-guess', uid), pdoc.authEmailEnc.iter >= 600000], ['new.player@example.com', null, true], 'decrypts only with the password');
-    await ctx.close();
-  }],
   ['sign-up without an email (game page): synthetic sign-in address in plain text, exactly as before', async ({ browser, base }) => {
     const { ctx, page } = await open(browser, base);
     await gameReady(page, base);
     const r = await page.evaluate(() => window.LetterLadderAuth.createAccount('PlainUser', 'pw123456', ''));
     const d = await db(page);
     assertEqual([r.success, d[`players/${r.uid}`].authEmail, d[`players/${r.uid}`].authEmailEnc, !!d[`playerRecovery/${r.uid}`]], [true, 'plainuser@players.letterladder.io', undefined, false], 'synthetic account');
-    await ctx.close();
-  }],
-  ['sign-up with a real email (game page): only an encrypted copy', async ({ browser, base }) => {
-    const { ctx, page } = await open(browser, base);
-    await gameReady(page, base);
-    const r = await page.evaluate(() => window.LetterLadderAuth.createAccount('GamePlayer', 'pw123456', 'gamer@example.com'));
-    const pdoc = (await db(page))[`players/${r.uid}`];
-    assertEqual([r.success, pdoc.authEmail, noEmailIn(pdoc, 'gamer@example.com'), await decrypt(page, pdoc.authEmailEnc, 'pw123456', r.uid)], [true, undefined, true, 'gamer@example.com'], 'encrypted only');
     await ctx.close();
   }],
   ['login by username with an encrypted email works (home page and game page)', async ({ browser, base }) => {
@@ -104,11 +86,11 @@ module.exports = run('Account sign-in email (encrypted)', [
     assertEqual([syn.success, await signedIn(page)], [false, null], 'synthetic account');
     await ctx.close();
   }],
-  ['password reset: sent to the typed email with no document reads; then login by email works, and a password change on the profile page restores username login', async ({ browser, base }) => {
+  ['password reset: sent to the typed email with no document reads; then login by username or email works, and a password change on the profile page keeps it working', async ({ browser, base }) => {
     const { ctx, page } = await open(browser, base, { accounts: [realAcct()] });
     await page.goto(base + '/about.html');
     const blob = await encrypt(page, EMAIL, 'secret123');
-    await page.evaluate(b => { window.__FAKE_FB.docs['players/jeffuid'] = { username: 'JeffTest', usernameLower: 'jefftest', authEmailEnc: b }; const c = JSON.parse(sessionStorage.getItem('__fake_fb')); c.docs = window.__FAKE_FB.docs; sessionStorage.setItem('__fake_fb', JSON.stringify(c)); }, blob);
+    await page.evaluate(b => { window.__FAKE_FB.docs['players/jeffuid'] = { username: 'JeffTest', usernameLower: 'jefftest', authEmailEnc: b }; window.__FAKE_FB.docs['playerRecovery/jeffuid'] = { recoveryEmail: 'jeff.real@example.com' }; const c = JSON.parse(sessionStorage.getItem('__fake_fb')); c.docs = window.__FAKE_FB.docs; sessionStorage.setItem('__fake_fb', JSON.stringify(c)); }, blob);
     // home page reset form
     await page.goto(base + '/index.html'); await page.waitForSelector('#account-icon-btn');
     await page.click('#account-icon-btn'); await page.click('#dd-login'); await page.click('#auth-forgot');
@@ -125,7 +107,8 @@ module.exports = run('Account sign-in email (encrypted)', [
     // the player follows the link and sets a new password (Firebase changes it)
     await page.evaluate(() => { window.__FAKE_FB.accounts[0].password = 'brand-new-9'; const c = JSON.parse(sessionStorage.getItem('__fake_fb')); c.accounts = window.__FAKE_FB.accounts; sessionStorage.setItem('__fake_fb', JSON.stringify(c)); });
     const byName = await page.evaluate(() => window.LetterLadderAuth.login('JeffTest', 'brand-new-9'));
-    assertEqual([byName.success, /log in with your email/.test(byName.error)], [false, true], 'username login after reset points to email login');
+    assertEqual([byName.success, byName.username], [true, 'JeffTest'], 'username login works straight after a reset');
+    await page.evaluate(() => window.LetterLadderAuth.logOut());
     const byEmail = await page.evaluate(e => window.LetterLadderAuth.login(e, 'brand-new-9'), EMAIL);
     const pdoc = (await db(page))['players/jeffuid'];
     assertEqual([byEmail.success, byEmail.username, JSON.stringify(pdoc.authEmailEnc)], [true, 'JeffTest', JSON.stringify(blob)], 'signed in by email, record untouched');
