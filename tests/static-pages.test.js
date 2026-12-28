@@ -27,7 +27,7 @@ const MODAL_TEXT = [
   'Every word must be a real English word',
   'New puzzles drop daily at 12am EST.',
 ];
-const REMOVED_TEXT = ['Words can be guessed in any order', 'any order'];
+const REMOVED_TEXT = ['Words can be guessed in any order', 'any order', 'A full ladder might climb', 'The rules in more detail'];
 function hasSocialTags(html){
   return ['og:title', 'og:description', 'og:image', 'og:url', 'twitter:card', 'twitter:title', 'twitter:image']
     .filter(t => !html.includes(`"${t}"`)) ;

@@ -21,8 +21,8 @@
   .howto-card{ background: var(--bg-panel); border-radius:18px; padding:20px 20px 22px; max-width:380px; width:100%; max-height:100%; overflow-y:auto; position:relative; box-sizing:border-box; box-shadow:0 20px 60px rgba(0,0,0,0.5); color: var(--ink); outline:none; }
   .howto-close{ position:absolute; top:12px; right:12px; background:none; border:none; color:var(--ink-dim); font-size:1.4rem; cursor:pointer; width:32px; height:32px; display:flex; align-items:center; justify-content:center; border-radius:50%; touch-action:manipulation; padding:0; }
   .howto-close:hover{ background: rgba(245,239,224,0.2); }
-  .htp-head{ display:flex; align-items:center; gap:10px; padding:0 36px 12px 0; border-bottom:1px solid rgba(245,239,224,0.18); }
-  .htp-logo{ width:72px; height:72px; flex:none; margin:-6px -15px -6px -18px; /* trims the image's own clear border */ }
+  .htp-head{ display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:10px; padding:0 0 12px; border-bottom:1px solid rgba(245,239,224,0.18); } /* title centred on the card; logo sits left of it */
+  .htp-logo{ width:72px; height:72px; flex:none; justify-self:end; margin:-6px -15px -6px -18px; /* trims the image's own clear border */ }
   .htp-wordmark{ font-family:'Fraunces',serif; font-weight:700; font-size:1.8rem; line-height:1.1; white-space:nowrap; }
   .htp-title{ font-family:'Fraunces',serif; font-weight:700; font-size:1.5rem; text-align:center; margin:14px 0 16px; }
   .htp-cols{ display:grid; grid-template-columns:minmax(0,1fr) 1px auto; column-gap:16px; }
