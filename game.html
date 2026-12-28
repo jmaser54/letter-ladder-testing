@@ -719,7 +719,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   }
 </style>
 
-<script src="signup-trace.js?v=1"></script><!-- TRACE -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import {
@@ -788,8 +787,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   ];
 
   async function createAccount(username, password, recoveryEmail){
-    const trace = window.signupTrace || ((text, promise) => promise); // TRACE
-    if(trace.begin) trace.begin(!!(recoveryEmail && recoveryEmail.trim())); // TRACE
     const trimmedUsername = username.trim();
     if(trimmedUsername.length > 20){
       return { success: false, error: 'Username must be 20 characters or fewer.' };
@@ -814,21 +811,21 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       // Firebase no longer holds their username-only address.
       if(await findPlayerByUsername(username)) throw { code: 'auth/email-already-in-use' };
       const registeredEmail = usernameToSyntheticEmail(username);
-      const cred = await trace('account creation', createUserWithEmailAndPassword(auth, registeredEmail, password)); // TRACE
+      const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
       // The player's chosen username, plus a lowercased copy for
       // case-insensitive lookups. authEmail is the address login needs before
       // the player is signed in (username-only, so not personal).
-      await trace('player record', setDoc(doc(db, 'players', cred.user.uid), { // TRACE
+      await setDoc(doc(db, 'players', cred.user.uid), {
         username: username.trim(),
         usernameLower: normalizeUsername(username),
         createdAt: Date.now(),
         authEmail: registeredEmail,
-      }));
+      });
       let emailSent = null; // no email given
       if(trimmedEmail){
-        emailSent = await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: (user, to) => trace('confirmation request to Firebase', verifyBeforeUpdateEmail(user, to)), // TRACE
-          savePending: (uid, pendingEmail) => trace(pendingEmail ? 'pending email save' : 'pending email clear', setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })
-            .then(() => refreshLoginCopies({ user: cred.user, password, db, doc, getDoc, setDoc }))) });
+        emailSent = await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: verifyBeforeUpdateEmail,
+          savePending: (uid, pendingEmail) => setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })
+            .then(() => refreshLoginCopies({ user: cred.user, password, db, doc, getDoc, setDoc })) });
       }
       return { success: true, uid: cred.user.uid, username: username.trim(), emailSent };
     }catch(error){
@@ -2420,7 +2417,6 @@ function showAccountForm(mode){
     if(!result.success){
       setBusy(false);
       errorEl.textContent = result.error;
-      if(!isLogin && window.signupTrace) window.signupTrace('stopped: error shown on the form'); // TRACE
       return;
     }
     // Signed in: the button stays busy until the reload below.
@@ -2462,7 +2458,6 @@ function showAccountForm(mode){
 
     // Sign-up with an email: the page says how it went once it has reloaded.
     if(typeof result.emailSent === 'boolean') sessionStorage.setItem('letterladder:signupNotice', result.emailSent ? 'sent' : 'failed');
-    if(!isLogin && window.signupTrace) window.signupTrace(`reloading the page (dialog ${typeof result.emailSent === 'boolean' ? 'due after reload' : 'not due: no email was given'})`); // TRACE
     window.location.reload();
   });
 }
@@ -4805,7 +4800,6 @@ function showSignupNoticeWhenClear(){
   if(!notice) return;
   sessionStorage.removeItem('letterladder:signupNotice');
   window.LetterLadderAuth.showSignupNotice(notice === 'sent');
-  if(window.signupTrace) window.signupTrace(`dialog shown: ${notice === 'sent' ? 'success' : 'could not send'}`); // TRACE
 }
 
 let ownerCheckDone = false;
