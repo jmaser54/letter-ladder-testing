@@ -417,6 +417,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     }catch(e){}
   })();
 </script>
+<script src="signup-trace.js?v=1"></script><!-- TRACE -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -631,6 +632,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       errorEl.textContent = '';
       if(!username || !password){ errorEl.textContent = 'Please fill in both fields.'; return; }
       setBusy(true);
+      const trace = window.signupTrace || ((text, promise) => promise); // TRACE
+      if(!isLogin && trace.begin) trace.begin(!!overlay.querySelector('#auth-email').value.trim()); // TRACE
 
       // Reuse index.html's LetterLadderAuth if available (same session),
       // otherwise fall back to direct Firebase calls via a page reload.
@@ -740,13 +743,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             sessionStorage.setItem('letterladder:anonUidForCleanup', auth.currentUser.uid);
           }
 
-          const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
-          await setDoc(doc(db, 'players', cred.user.uid), {
+          const cred = await trace('account creation', createUserWithEmailAndPassword(auth, registeredEmail, password)); // TRACE
+          await trace('player record', setDoc(doc(db, 'players', cred.user.uid), { // TRACE
             username: username.trim(),
             usernameLower: normalizeUsername(username),
             createdAt: Date.now(),
             authEmail: registeredEmail,
-          });
+          }));
           localStorage.setItem('letterladder:accountUsername', username.trim());
 
           // Migrate all guest-scoped localStorage keys to the new account
@@ -771,10 +774,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           // (stats counting + score re-submission under the real username).
           sessionStorage.setItem('letterladder:pendingGuestBackfill', username.trim());
 
-          const emailSent = trimmedEmail ? await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: verifyBeforeUpdateEmail,
-            savePending: (uid, pendingEmail) => setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true }) }) : null;
+          const emailSent = trimmedEmail ? await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: (user, to) => trace('confirmation request to Firebase', verifyBeforeUpdateEmail(user, to)), // TRACE
+            savePending: (uid, pendingEmail) => trace(pendingEmail ? 'pending email save' : 'pending email clear', setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })) }) : null;
           overlay.remove();
           if(emailSent !== null) showSignupNotice(emailSent);
+          trace(emailSent === null ? 'no dialog: no email was given' : `dialog shown: ${emailSent ? 'success' : 'could not send'}`); // TRACE
           // Stay on landing page — backfill runs when user navigates to game.html via Play.
           renderAccountWidget(auth.currentUser);
           renderPlayButtons(auth.currentUser);
@@ -788,6 +792,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           ? 'That username has characters that aren\'t allowed - try letters and numbers only.'
           : err.message || 'Something went wrong. Please try again.';
         overlay.querySelector('#auth-error').textContent = msg;
+        if(!isLogin) trace('stopped: error shown on the form'); // TRACE
       }finally{
         setBusy(false);
       }
