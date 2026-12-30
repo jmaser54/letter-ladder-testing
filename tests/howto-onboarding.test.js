@@ -88,21 +88,6 @@ module.exports = run('How to Play modal and logged-out onboarding', [
       await ctx.close();
     }
   }],
-  ['github.io "we have moved" banner: the account, "?" and timer buttons stay reachable', async ({ browser, base }) => {
-    for(const width of [320, 402, 1200]){
-      const { ctx, page } = await newPage(browser, { fake: { user: null }, localStorage: { 'letterladder:stats': '{"played":3}' }, mobile: width < 600 ? IPHONE : false });
-      await page.setViewportSize({ width, height: 700 });
-      // The banner only shows on the old github.io address: serve the site there.
-      await ctx.route('https://jmaser54.github.io/**', async r => { const p = new URL(r.request().url()).pathname.replace('/letter-ladder-testing', '');
-        const res = await fetch(base + p); r.fulfill({ status: res.status, contentType: res.headers.get('content-type') || undefined, body: Buffer.from(await res.arrayBuffer()) }); });
-      await page.goto('https://jmaser54.github.io/letter-ladder-testing/game.html'); await page.waitForSelector('.migration-banner-persistent'); await ready(page);
-      const hit = () => page.evaluate(() => ['#howto-icon-btn', '#account-icon-btn', '#timer-widget button'].map(s => { const b = document.querySelector(s).getBoundingClientRect(); return !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2).closest(s); }));
-      assertEqual(await hit(), [true, true, true], 'reachable at ' + width);
-      await page.click('#howto-icon-btn'); assertEqual(await page.$('.howto-overlay .htp-ladder').then(Boolean), true, '"?" works');
-      await page.click('.howto-close'); await page.click('.migration-dismiss'); await page.waitForTimeout(200);
-      assertEqual(await page.evaluate(() => document.body.style.paddingTop), '', 'space returned'); await ctx.close();
-    }
-  }],
   ['content: exact sentence, AT→CAT→CART→CRATE bottom-up, arrows up, schedule and rules link; nothing else', async ({ browser, base }) => {
     const { ctx, page } = await visit(browser, base);
     const c = await page.evaluate(() => {

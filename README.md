@@ -34,7 +34,6 @@ Given a starting word and a final word, fill in every word "rung" in between, ea
 | `profile.html` | Account settings (password, recovery email, logout) |
 | `delete-account.html` | Account deletion flow |
 | `contact.html` / `contact-sent.html` | Contact form |
-| `migrate.html` | One-time legacy data migration helper |
 | `data/puzzles.js` | Daily puzzle schedule (start/final word per tier per date) |
 | `data/hints.js` | Hint data per puzzle |
 | `data/words.js` | Valid word list used for guess validation |

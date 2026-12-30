@@ -518,6 +518,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     if(d) d.remove();
   }
 
+  // Text a player typed or this browser stored, made safe to put in HTML.
+  function escapeHtml(value){
+    return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  }
   function renderAccountWidget(user){
     const container = document.getElementById('account-widget');
     const savedUsername = localStorage.getItem('letterladder:accountUsername');
@@ -525,13 +529,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
     if(hasAccount){
       const initial = savedUsername.trim().charAt(0).toUpperCase();
-      container.innerHTML = `<button type="button" class="account-icon-btn has-account" id="account-icon-btn" aria-label="Account menu">${initial}</button>`;
+      container.innerHTML = `<button type="button" class="account-icon-btn has-account" id="account-icon-btn" aria-label="Account menu">${escapeHtml(initial)}</button>`;
       container.querySelector('#account-icon-btn').addEventListener('click', ()=>{
         if(document.querySelector('.account-dropdown')){ closeDropdown(); return; }
         const dropdown = document.createElement('div');
         dropdown.className = 'account-dropdown';
         dropdown.innerHTML = `
-          <div class="account-dropdown-username">${savedUsername}</div>
+          <div class="account-dropdown-username">${escapeHtml(savedUsername)}</div>
           <a href="leaderboard.html">Leaderboard</a>
           <a href="past-puzzles.html">Past puzzles</a>
           <a href="stats.html">Stats</a>

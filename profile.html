@@ -141,6 +141,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     return 'Something went wrong. Please try again.';
   }
 
+  // Text a player typed or this browser stored, made safe to put in HTML.
+  function escapeHtml(value){
+    return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  }
+
   const contentEl = document.getElementById('profile-content');
 
   onAuthStateChanged(auth, async (user) => {
@@ -167,7 +172,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <div class="profile-card">
         <div class="profile-row">
           <div class="profile-label">Username</div>
-          <div class="profile-value">${username}</div>
+          <div class="profile-value">${escapeHtml(username)}</div>
         </div>
         <div class="profile-row">
           <div class="profile-label">Account created</div>
@@ -189,7 +194,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <div class="password-title">Change password</div>
         <div class="form-message" id="pw-message"></div>
         <input type="password" class="form-field" id="new-password-field" placeholder="New password" autocomplete="new-password">
-        <input type="email" class="form-field" id="recovery-email-field" placeholder="Email (optional)" autocomplete="email" value="${existingEmail}">
+        <input type="email" class="form-field" id="recovery-email-field" placeholder="Email (optional)" autocomplete="email" value="${escapeHtml(existingEmail)}">
         <div class="form-hint">Your email will only be used for password recovery purposes</div>
         <input type="password" class="form-field" id="current-password-field" placeholder="Current password" autocomplete="current-password" hidden>
         <button type="button" class="btn-primary" id="update-account-btn">Update</button>

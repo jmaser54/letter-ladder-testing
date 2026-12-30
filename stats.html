@@ -108,13 +108,22 @@ const STATS_KEY = `letterladder:${accountScope}:stats`;
 function blankStat(){
   return { played:0, solved:0, currentStreak:0, maxStreak:0, lastSolvedDate:null };
 }
+// Saved stats are shown as they are, so each value must be what it claims to be.
+// Duplicated in game.html.
+function cleanStat(saved){
+  const count = v => Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  const s = Object.assign(blankStat(), saved);
+  for(const k of ['played', 'solved', 'currentStreak', 'maxStreak']) s[k] = count(s[k]);
+  if(!/^\d{4}-\d\d-\d\d$/.test(s.lastSolvedDate)) s.lastSolvedDate = null;
+  return s;
+}
 function loadStats(){
   try{
     const raw = localStorage.getItem(STATS_KEY);
     if(raw){
       const parsed = JSON.parse(raw);
       for(const key of ['easy','medium','hard','total']){
-        parsed[key] = Object.assign(blankStat(), parsed[key] || {});
+        parsed[key] = cleanStat(parsed[key]);
       }
       return parsed;
     }

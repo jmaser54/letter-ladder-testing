@@ -48,7 +48,7 @@ module.exports = run('Menus, layers and the login button', [
       if(pg === 'game'){
         await press('.confirm-overlay .btn-ghost');
         const z = await page.evaluate(() => { const at = c => { const e = document.createElement('div'); e.className = c; document.body.appendChild(e); const v = +getComputedStyle(e).zIndex; e.remove(); return v; };
-          return { effects: Math.max(...['confetti-piece', 'ladder-climb-overlay', 'summit-banner', 'migration-banner'].map(at)), menu: at('account-widget'), dialogs: ['confirm-overlay', 'howto-overlay', 'sm-scrim'].map(at), toast: at('sm-toast') }; });
+          return { effects: Math.max(...['confetti-piece', 'ladder-climb-overlay', 'summit-banner'].map(at)), menu: at('account-widget'), dialogs: ['confirm-overlay', 'howto-overlay', 'sm-scrim'].map(at), toast: at('sm-toast') }; });
         assertEqual([z.effects < z.menu, z.dialogs.every(d => d > z.menu && d < z.toast)], [true, true], 'effects < menu < dialogs < toast');
       }
       await ctx.close();

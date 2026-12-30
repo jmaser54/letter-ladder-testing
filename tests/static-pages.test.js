@@ -127,7 +127,7 @@ module.exports = run('Static pages', [
     await page.goto(base + '/past-puzzles.html'); await page.waitForTimeout(300);
     assertEqual(await page.$eval('.play-btn', a => [getComputedStyle(a).backgroundColor, getComputedStyle(a).color]), ['rgb(232, 163, 61)', 'rgb(27, 42, 65)'], 'Play button amber with navy text');
     await ctx.close();
-    for(const f of fs.readdirSync(ROOT).filter(f => f.endsWith('.html') && f !== 'migrate.html')){
+    for(const f of fs.readdirSync(ROOT).filter(f => f.endsWith('.html'))){
       const html = raw(f).replace(/const colors = \[[^\]]*\]/, ''); // confetti colours are intentional
       assertEqual(/#6fbf8b|var\(--green\)|:\s*green\b|#5b9bd5|#f5c842|#ff5a45|#e27272/i.test(html), false, `${f} has no stray green/blue/yellow/off-red`);
     }

@@ -623,27 +623,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     to{ transform: translateY(110vh) rotate(360deg); opacity: 0.4; }
   }
 
-  .migration-banner{
-    position: fixed;
-    top: 0; left: 0; right: 0;
-    background: var(--amber);
-    color: #1B2A41;
-    font-weight: 600;
-    font-size: 0.9rem;
-    text-align: center;
-    padding: 10px 40px 10px 14px;
-    z-index: 1001;
-  }
-  .migration-banner a{ color: #1B2A41; text-decoration: underline; }
-  .migration-banner-persistent .migration-dismiss{
-    position: absolute;
-    right: 10px; top: 50%; transform: translateY(-50%);
-    background: none; border: none;
-    font-size: 1.3rem; line-height: 1;
-    color: #1B2A41; cursor: pointer;
-    padding: 4px;
-  }
-
   .summit-banner{
     position: fixed;
     top: 50%;
@@ -1401,144 +1380,6 @@ let bankState = {}; // per tier: { word, order } - the source word the bank's
 const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
 let keyboardEnabled = isTouchDevice ? (localStorage.getItem('letterladder:keyboardEnabled') === 'true') : true; // bank-first on mobile, always-on on desktop
-const OLD_DOMAIN_HOSTNAME = 'jmaser54.github.io';
-const NEW_DOMAIN_HOSTNAME = 'letterladder.io';
-
-function collectMigratableData(){
-  const data = {};
-  const globalKeys = [
-    'letterladder:stats',
-    'letterladder:activeTier',
-    'letterladder:howToPlaySeen',
-    'letterladder:keyboardEnabled',
-    'letterladder:timerChoice',
-    'letterladder:timerChoiceMade',
-  ];
-  for(const key of globalKeys){
-    const value = localStorage.getItem(key);
-    if(value !== null) data[key] = value;
-  }
-  // Also grab everything scoped to today's date (in-progress gameplay:
-  // guesses, hints used, timer state, played/solved/loss bookkeeping
-  // flags) - past days' per-puzzle data isn't included since it's no
-  // longer actionable anyway (an old puzzle can't be replayed), and the
-  // aggregate stats object above already captures what matters from
-  // history (streaks, totals, scores).
-  const todayPrefix = `letterladder:${todayKey()}:`;
-  for(let i = 0; i < localStorage.length; i++){
-    const key = localStorage.key(i);
-    if(key && key.startsWith(todayPrefix)){
-      data[key] = localStorage.getItem(key);
-    }
-  }
-  return data;
-}
-
-function importMigrationDataIfPresent(){
-  const host = window.location.hostname;
-  const onNewDomain = host === NEW_DOMAIN_HOSTNAME || host.endsWith('.' + NEW_DOMAIN_HOSTNAME);
-  if(!onNewDomain) return;
-  const params = new URLSearchParams(window.location.search);
-  const migrateParam = params.get('migrate');
-  if(!migrateParam) return;
-
-  try{
-    const data = JSON.parse(decodeURIComponent(migrateParam));
-    let importedCount = 0;
-    for(const [key, value] of Object.entries(data)){
-      if(key === getStatsKey()){
-        // Stats get a genuine field-by-field merge rather than an
-        // all-or-nothing replace, since someone may have already played
-        // a bit on this domain before migrating - a whole-object
-        // replace would silently throw away whichever side didn't win,
-        // rather than combining them. Unlike every other key below,
-        // summing isn't naturally safe to repeat - re-running the same
-        // migration link would double the numbers each time - so this
-        // is explicitly guarded to only ever merge once.
-        if(localStorage.getItem('letterladder:statsMigrationApplied')){
-          continue;
-        }
-        const incoming = JSON.parse(value);
-        const existing = loadStats();
-        const merged = {};
-        for(const tier of ['easy','medium','hard','total']){
-          const a = existing[tier] || blankStat();
-          const b = incoming[tier] || blankStat();
-          const aMoreRecent = (a.lastSolvedDate || '') >= (b.lastSolvedDate || '');
-          merged[tier] = {
-            played: (a.played || 0) + (b.played || 0),
-            solved: (a.solved || 0) + (b.solved || 0),
-            maxStreak: Math.max(a.maxStreak || 0, b.maxStreak || 0),
-            lastSolvedDate: aMoreRecent ? a.lastSolvedDate : b.lastSolvedDate,
-            currentStreak: aMoreRecent ? (a.currentStreak || 0) : (b.currentStreak || 0),
-          };
-        }
-        saveStats(merged);
-        localStorage.setItem('letterladder:statsMigrationApplied', '1');
-        importedCount++;
-        continue;
-      }
-      // Only fill in keys that aren't already present locally, so this
-      // never overwrites any fresh progress already made on the new
-      // domain before clicking the migration link.
-      if(localStorage.getItem(key) === null){
-        localStorage.setItem(key, value);
-        importedCount++;
-      }
-    }
-    if(importedCount > 0){
-      window.letterLadderMigrationJustImported = true;
-    }
-  }catch(e){
-    // malformed or tampered migrate param - fail silently rather than
-    // breaking the page load over it
-  }
-
-  // Clean the URL either way, so the migration data doesn't linger in
-  // the address bar or browser history.
-  const cleanUrl = window.location.origin + window.location.pathname;
-  window.history.replaceState({}, '', cleanUrl);
-}
-
-function showMigrationWelcomeBannerIfNeeded(){
-  if(!window.letterLadderMigrationJustImported) return;
-  const banner = document.createElement('div');
-  banner.className = 'migration-banner';
-  banner.textContent = "Welcome back! Your streak and stats have carried over.";
-  document.body.appendChild(banner);
-  setTimeout(()=> banner.remove(), 5000);
-}
-
-function showMigrationLinkBannerIfNeeded(){
-  // Any page on the old origin, not one specific path: once a custom
-  // domain is attached, the original project path HTTP-redirects to it
-  // before any script can run there, so pinning this to that path meant
-  // the banner could never appear. Other repos on the same account share
-  // the same origin (and therefore the same saved progress) without
-  // being redirected, so this can still do useful work from one of those.
-  if(window.location.hostname !== OLD_DOMAIN_HOSTNAME) return;
-  if(localStorage.getItem('letterladder:migrationBannerDismissed')) return;
-  const data = collectMigratableData();
-  if(Object.keys(data).length === 0) return; // nothing meaningful to offer migrating
-
-  const encoded = encodeURIComponent(JSON.stringify(data));
-  const migrationUrl = `https://${NEW_DOMAIN_HOSTNAME}/?migrate=${encoded}`;
-
-  const banner = document.createElement('div');
-  banner.className = 'migration-banner migration-banner-persistent';
-  banner.innerHTML = `
-    <span>We've moved! <a href="${migrationUrl}">Play at letterladder.io</a> to keep your streak and stats.</span>
-    <button type="button" class="migration-dismiss" aria-label="Dismiss">&times;</button>
-  `;
-  document.body.appendChild(banner);
-  // Start the page below the banner, so it can't cover the account, "?" and timer buttons.
-  const makeRoom = new ResizeObserver(() => { document.body.style.paddingTop = banner.isConnected ? `${banner.offsetHeight + 8}px` : ''; });
-  makeRoom.observe(banner);
-  banner.querySelector('.migration-dismiss').addEventListener('click', () => {
-    localStorage.setItem('letterladder:migrationBannerDismissed', '1');
-    banner.remove();
-  });
-}
 
 const { key: dateKey, isArchive: isArchiveMode } = resolveDateKey();
 
@@ -1744,11 +1585,16 @@ function renderTimerWidget(){
 }
 
 function storageKey(tier){ return `letterladder:${accountScope}:${dateKey}:${tier}`; }
+// Saved progress comes from this browser or the account's cloud copy, and the
+// page builds HTML from it, so only what the game itself could have saved is
+// used: one word made of letters per rung. Anything else is an unfilled rung.
 function loadGuesses(tier){
+  const guesses = {};
   try{
-    const raw = localStorage.getItem(storageKey(tier));
-    return raw ? JSON.parse(raw) : {};
-  }catch(e){ return {}; }
+    const saved = JSON.parse(localStorage.getItem(storageKey(tier))) || {};
+    for(const L of Object.keys(saved)) if(/^\d{1,2}$/.test(L) && typeof saved[L] === 'string' && /^[a-z]+$/i.test(saved[L])) guesses[L] = saved[L];
+  }catch(e){}
+  return guesses;
 }
 function saveGuesses(tier, obj){
   try{ localStorage.setItem(storageKey(tier), JSON.stringify(obj)); }catch(e){}
@@ -1766,6 +1612,14 @@ function getStatsKey(){ return `letterladder:${accountScope}:stats`; }
 function blankStat(){
   return { played:0, solved:0, currentStreak:0, maxStreak:0, lastSolvedDate:null };
 }
+// Saved stats are shown as they are, so each value must be what it claims to be.
+function cleanStat(saved){
+  const count = v => Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  const s = Object.assign(blankStat(), saved);
+  for(const k of ['played', 'solved', 'currentStreak', 'maxStreak']) s[k] = count(s[k]);
+  if(!/^\d{4}-\d\d-\d\d$/.test(s.lastSolvedDate)) s.lastSolvedDate = null;
+  return s;
+}
 function loadStats(){
   try{
     // One-time recovery: stats accumulated before account-scoping existed
@@ -1779,7 +1633,7 @@ function loadStats(){
       const parsed = JSON.parse(raw);
       // guard against a corrupted/partial object from an older version
       for(const key of ['easy','medium','hard','total']){
-        parsed[key] = Object.assign(blankStat(), parsed[key] || {});
+        parsed[key] = cleanStat(parsed[key]);
       }
       return parsed;
     }
@@ -2101,7 +1955,6 @@ async function pullDailyProgressFromCloudIfNeeded(day = dateKey){
   return false;
 }
 
-importMigrationDataIfPresent(); // deferred to here so STATS_KEY/blankStat/loadStats/saveStats above are safely initialized before the merge logic can reference them
 function dateKeyMinusOneDay(key){
   const [y,m,d] = key.split('-').map(Number);
   const dt = new Date(y, m-1, d);
@@ -2222,8 +2075,10 @@ function recordHintUsed(tier){
     showHintTimePenaltyIndicator();
   }
 }
+// A saved hint count, or 0 if it isn't one. Also what goes on the leaderboard.
+function hintCount(raw){ return /^\d{1,2}$/.test(raw) ? Number(raw) : 0; }
 function getHintsUsed(tier){
-  return parseInt(localStorage.getItem(`letterladder:${accountScope}:${dateKey}:${tier}:hintsUsed`) || '0', 10);
+  return hintCount(localStorage.getItem(`letterladder:${accountScope}:${dateKey}:${tier}:hintsUsed`));
 }
 // Practice mode: a puzzle solved today can be cleared and re-solved, but its
 // result is locked - time, rank, stats and the shared result never change.
@@ -2247,13 +2102,17 @@ function practiceNoteText(tier){
 // Hints as they stood when the puzzle was solved (practice hints don't count).
 function hintsForShare(tier, day = dateKey){
   const atSolve = localStorage.getItem(`letterladder:${accountScope}:${day}:${tier}:hintsAtSolve`);
-  return atSolve !== null ? parseInt(atSolve, 10) : getHintsUsed(tier);
+  return atSolve !== null ? hintCount(atSolve) : getHintsUsed(tier);
 }
 
 function getHintInfo(tier, L){
   try{
     const raw = localStorage.getItem(`letterladder:${accountScope}:${dateKey}:${tier}:hintInfo:${L}`);
-    return raw ? JSON.parse(raw) : { count: 0, letters: null, firstLetter: null };
+    const saved = JSON.parse(raw) || {};
+    // Shown as HTML: letters only, like "A, B, and C" (see loadGuesses).
+    const lettersOnly = (v, shape) => typeof v === 'string' && shape.test(v) ? v : null;
+    return { count: [1, 2].includes(saved.count) ? saved.count : 0,
+      letters: lettersOnly(saved.letters, /^[a-z]+(,? [a-z]+)*$/i), firstLetter: lettersOnly(saved.firstLetter, /^[a-z]$/i) };
   }catch(e){
     return { count: 0, letters: null, firstLetter: null };
   }
@@ -2310,6 +2169,10 @@ function closeAnyOpenAccountDropdown(){
   if(existing) existing.remove();
 }
 
+// Text a player typed or this browser stored, made safe to put in HTML.
+function escapeHtml(value){
+  return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
 function renderAccountWidget(){
   const container = document.getElementById('account-widget');
   if(!container) return;
@@ -2319,13 +2182,13 @@ function renderAccountWidget(){
 
   if(hasAccount && savedUsername){
     const initial = savedUsername.trim().charAt(0).toUpperCase();
-    container.innerHTML = `<button type="button" class="account-icon-btn has-account" id="account-icon-btn" aria-label="Account menu">${initial}</button>`;
+    container.innerHTML = `<button type="button" class="account-icon-btn has-account" id="account-icon-btn" aria-label="Account menu">${escapeHtml(initial)}</button>`;
     bindTapAction(container.querySelector('#account-icon-btn'), ()=>{
       if(document.querySelector('.account-dropdown')){ closeAnyOpenAccountDropdown(); return; }
       const dropdown = document.createElement('div');
       dropdown.className = 'account-dropdown';
       dropdown.innerHTML = `
-        <div class="account-dropdown-username">${savedUsername}</div>
+        <div class="account-dropdown-username">${escapeHtml(savedUsername)}</div>
         <a href="past-puzzles.html">Past puzzles</a>
         <a href="stats.html">Stats</a>
         <a href="leaderboard.html">Leaderboard</a>
@@ -2564,7 +2427,7 @@ async function submitCurrentScore(tier, displayName, forceIfElapsed = false, day
   const shouldSubmit = (timerChoice === 'timed' || (forceIfElapsed && timeMs !== null && timeMs > 0));
   const lbWhere = `${tier} ${day}`;
   if(!shouldSubmit){ console.info(`[leaderboard] ${lbWhere}: not submitted - timer is off`); return; }
-  if(!timeMs || timeMs === 0){ console.error(`[leaderboard] ${lbWhere}: not submitted - no recorded time`); return; }
+  if(!(timeMs > 0 && Number.isFinite(timeMs))){ console.error(`[leaderboard] ${lbWhere}: not submitted - no recorded time`); return; }
 
   const hintsUsed = hintsForShare(tier, day); // as they stood at the solve
   const user = window.LetterLadderAuth.getCurrentUser();
@@ -4730,8 +4593,6 @@ function renderLoadingSkeleton(){
 const siteFooterEl = document.querySelector('footer');
 if(siteFooterEl) siteFooterEl.style.visibility = 'hidden';
 if(puzzlePanelEl && !renderLoadingSkeleton()) puzzlePanelEl.style.visibility = 'hidden';
-showMigrationWelcomeBannerIfNeeded();
-showMigrationLinkBannerIfNeeded();
 
 // Only pulls when the local cache looks genuinely empty (a fresh device
 // or browser that's never accumulated any local stats), so this can't
