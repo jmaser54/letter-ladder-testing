@@ -88,12 +88,12 @@ module.exports = run('Leaderboard escaping', [
     assertEqual(await page.$eval('#leaderboard-content', el => el.textContent.includes('No times posted yet today')), true, 'empty-tier message kept');
     await ctx.close();
   }],
-  ['past-leaderboards.html: hostile names and a hostile date show as text and run nothing', async ({ browser, base }) => {
+  ['past-leaderboards.html: hostile names show as text, a hostile date is never shown, and nothing runs', async ({ browser, base }) => {
     const docs = { ...seed('2026-10-20'), ...Object.fromEntries([entry(HOSTILE_DATE, 'easy', 'datecase', 1000)]) };
     const { ctx, page, dialogs } = await openPage(browser, base, 'past-leaderboards.html', docs);
     await assertNothingInjected(page, dialogs, '#past-leaderboards-list');
     const cards = await page.$$eval('#past-leaderboards-list .day-card', els => els.map(e => e.id));
-    assertEqual(cards, ['day-2026-10-20', 'day-' + HOSTILE_DATE], 'day-card ids hold the date as plain text');
+    assertEqual(cards, ['day-2026-10-20'], 'only real days are shown');
     assertEqual(await tierRows(page, '#day-2026-10-20'), EXPECTED_ROWS, 'rows for 2026-10-20');
     await ctx.close();
   }],

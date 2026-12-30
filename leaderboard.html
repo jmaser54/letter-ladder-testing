@@ -135,6 +135,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       .replace(/'/g, '&#39;');
   }
 
+  // An entry is written by the player's own browser, so nothing in it is taken
+  // for granted: a value that can't be right shows as if it were missing, and an
+  // entry without a possible time isn't shown. Duplicated in past-leaderboards.html.
+  const MAX_HINTS = 20;                          // more than any puzzle has
+  const MAX_TIME_MS = 7 * 24 * 60 * 60 * 1000;   // a puzzle is up for one day
+  function cleanEntry(data){
+    const { displayName, hintsUsed, timeMs } = data || {};
+    if(!(Number.isFinite(timeMs) && timeMs > 0 && timeMs <= MAX_TIME_MS)) return null;
+    return { timeMs,
+      name: typeof displayName === 'string' && displayName.trim() ? [...displayName].slice(0, 80).join('') : 'Guest',
+      hints: Number.isInteger(hintsUsed) && hintsUsed > 0 ? Math.min(hintsUsed, MAX_HINTS) : 0 };
+  }
+
   const tierNames = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
 
   async function loadLeaderboard(){
@@ -148,18 +161,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           where('date', '==', today),
           where('tier', '==', tier),
           where('visible', '==', true),
+          where('timeMs', '>', 0),
           orderBy('timeMs', 'asc'),
           limit(3)
         );
         const snap = await getDocs(q);
-        const rows = snap.docs.map(d => d.data());
+        const rows = snap.docs.map(d => cleanEntry(d.data())).filter(Boolean);
         const rowsHtml = rows.length === 0
           ? `<div class="empty-tier">No times posted yet today - be the first!</div>`
           : rows.map((row, i) => `
               <div class="score-row">
                 <div class="score-rank">${i+1}</div>
-                <div class="score-name">${escapeHtml(row.displayName || 'Guest')}</div>
-                <div class="score-hints">${'💡'.repeat(row.hintsUsed || 0)}</div>
+                <div class="score-name">${escapeHtml(row.name)}</div>
+                <div class="score-hints">${'💡'.repeat(row.hints)}</div>
                 <div class="score-time">${formatTime(row.timeMs)}</div>
               </div>
             `).join('');

@@ -43,10 +43,11 @@ const saved = (page, except) => page.evaluate(d => Object.fromEntries(Object.key
 
 module.exports = run('Replaying from Past Leaderboards', [
   ['every past heading links to its own date and difficulty; nothing else is a link', async ({ browser, base }) => {
-    const { ctx, page } = await start(browser, { dates: DATES.slice(-110) });   // the page reads at most 1,000 entries
+    const { ctx, page } = await start(browser, { dates: DATES });
     await page.goto(base + '/past-leaderboards.html'); await headings(page);
+    while(await page.isVisible('#show-older-btn')){ await page.click('#show-older-btn'); await page.waitForSelector('#show-older-btn:not([disabled])', { state: 'attached' }); }
     const links = await page.$$eval('.tier-play', as => as.map(a => [a.closest('.day-card').id.slice(4), a.getAttribute('href'), a.textContent.replace(/\s+/g, ' ').trim()]));
-    assertEqual(links.length > 300, true, 'headings checked');
+    assertEqual(links.length, DATES.length * 3, 'every past heading checked');
     const bad = links.filter(([date, href, text]) => {
       const tier = text.split(' ')[0].toLowerCase(), p = data.P[date][tier];
       return href !== `game.html?archive=${date}&tier=${tier}&from=leaderboard` || text.toLowerCase() !== `${tier} (${p.start} → ${p.final})`;
@@ -62,7 +63,7 @@ module.exports = run('Replaying from Past Leaderboards', [
     const cases = [...['2026-12-28', '2026-11-09', '2026-07-27'].flatMap(d => TIERS.map(t => [d, t])), ...Object.values(twins).filter(x => x.length > 1).flat()];
     const { ctx, page } = await start(browser, { dates: [...new Set(cases.map(c => c[0]))] });
     for(const [d, t] of cases){
-      await page.goto(base + '/past-leaderboards.html'); await headings(page);
+      await page.goto(base + '/past-leaderboards.html#day-' + d); await headings(page);
       await openReplay(page, d, t);
       assertEqual(await shown(page), expected(d, t), `${d} ${t}`);
       assertEqual(await page.evaluate(() => document.activeElement.id.startsWith('rung-input-') && !document.querySelector('.howto-overlay,.confirm-overlay')), true, `${d} ${t}: cursor in a rung, nothing in the way`);

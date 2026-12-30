@@ -11,7 +11,7 @@ const SCHEDULE = ctx.S;
 
 const NOW = new Date('2026-11-10T12:00:00-05:00');
 const DATES = ['2026-11-09', '2026-11-07', '2026-10-24', '2026-07-27'];
-const NO_DATA_DATE = '2026-07-01';                 // before launch: no puzzle data
+const NO_DATA_DATE = '2026-11-05';                 // taken out of the puzzle data below
 const TIERS = ['easy', 'medium', 'hard'];
 
 let n = 0;
@@ -27,8 +27,10 @@ const expectedLabel = (date, tier) => {
 
 async function openPage(browser, base, device){
   const { ctx, page } = await newPage(browser, { fake: { user: null, docs }, mobile: device || false, now: NOW });
+  await page.addInitScript(date => addEventListener('DOMContentLoaded', () => { delete PUZZLE_SCHEDULE[date]; }), NO_DATA_DATE);
   await page.goto(base + '/past-leaderboards.html');
   await page.waitForSelector('.score-row', { timeout: 10000 });
+  while(await page.isVisible('#show-older-btn')){ await page.click('#show-older-btn'); await page.waitForSelector('#show-older-btn:not([disabled])', { state: 'attached' }); }
   await page.waitForTimeout(400);
   return { ctx, page };
 }

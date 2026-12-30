@@ -108,7 +108,7 @@ const STUBS = {
     export const getFirestore = app => ({ guest: !!(app && app.name) });
     export const doc = (db, col, id) => ({ path: col + '/' + id, guest: !!(db && db.guest) });
     export const collection = (db, col) => ({ col, guest: !!(db && db.guest) });
-    // Queries run against the stored docs of that collection: '==' filters,
+    // Queries run against the stored docs of that collection: '==' and '>' filters,
     // orderBy and limit are honoured (enough for the pages under test).
     export const where = (field, op, value) => ({ where: { field, op, value } });
     export const orderBy = (field, dir) => ({ orderBy: { field, dir: dir || 'asc' } });
@@ -142,7 +142,11 @@ const STUBS = {
         .filter(([path]) => q && q.col && path.startsWith(q.col + '/') && path.split('/').length === 2)
         .map(([path, data]) => ({ id: path.split('/')[1], data: clone(data) }));
       for(const c of cs) if(c.where && c.where.op === '==') rows = rows.filter(r => r.data[c.where.field] === c.where.value);
-      for(const c of cs) if(c.orderBy) rows.sort((a, b) => (a.data[c.orderBy.field] > b.data[c.orderBy.field] ? 1 : -1) * (c.orderBy.dir === 'desc' ? -1 : 1));
+      // Like Firestore: '>' only matches the same type (never text, null or NaN).
+      for(const c of cs) if(c.where && c.where.op === '>') rows = rows.filter(r => typeof r.data[c.where.field] === typeof c.where.value && r.data[c.where.field] > c.where.value);
+      for(const c of cs) if(c.where && cfg().failQueriesFor && c.where.value === cfg().failQueriesFor) throw new Error('fake network failure');
+      rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0); // ties, and no orderBy, go by document id
+      for(const c of cs) if(c.orderBy) rows.sort((a, b) => (a.data[c.orderBy.field] > b.data[c.orderBy.field] ? 1 : a.data[c.orderBy.field] < b.data[c.orderBy.field] ? -1 : 0) * (c.orderBy.dir === 'desc' ? -1 : 1));
       for(const c of cs) if(c.limit) rows = rows.slice(0, c.limit);
       const docs = rows.map(r => ({ id: r.id, data: () => r.data, ref: { path: q.col + '/' + r.id, guest: q.guest } }));
       return { empty: docs.length === 0, docs, size: docs.length, forEach(fn){ docs.forEach(fn); } };

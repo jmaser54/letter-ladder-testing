@@ -76,6 +76,16 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .score-hints{ font-size: 0.92rem; }
   .score-time{ font-family:'Fraunces',serif; font-weight:700; font-variant-numeric: tabular-nums; }
 
+  .show-older{
+    display:block; margin: 4px auto 0; min-height:44px; padding: 10px 22px; cursor:pointer; touch-action: manipulation;
+    border:none; border-radius:10px; background: rgba(245,239,224,0.08); color: var(--ink);
+    font-family:'Inter',sans-serif; font-weight:600; font-size:0.9rem;
+  }
+  .show-older[hidden]{ display:none; }
+  .show-older:disabled{ opacity:0.6; cursor:default; }
+  .older-message{ text-align:center; color: var(--ink-dim); font-size:0.88rem; margin-top:10px; }
+  .older-message:empty{ display:none; }
+
   .empty-state{ text-align:center; color: var(--ink-dim); padding: 40px 20px; background: var(--bg-panel); border-radius:18px; }
 </style>
 </head>
@@ -90,6 +100,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   <div id="past-leaderboards-list">
     <div class="empty-state">Loading…</div>
   </div>
+  <button type="button" class="show-older" id="show-older-btn" hidden>Show Older Days</button>
+  <div class="older-message" id="older-message" role="status"></div>
 </div>
 
 <!-- Start/final words per date and tier, shown next to each difficulty label.
@@ -110,13 +122,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
 
-  function todayKey(){
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth()+1).padStart(2,'0');
-    const day = String(d.getDate()).padStart(2,'0');
-    return `${y}-${m}-${day}`;
-  }
   // Today in US Eastern time, when puzzles change over (as in game.html).
   const easternToday = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   function prettyDate(key){
@@ -151,104 +156,156 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       .replace(/'/g, '&#39;');
   }
 
+  // An entry is written by the player's own browser, so nothing in it is taken
+  // for granted: a value that can't be right shows as if it were missing, and an
+  // entry without a possible time isn't shown. Duplicated in leaderboard.html.
+  const MAX_HINTS = 20;                          // more than any puzzle has
+  const MAX_TIME_MS = 7 * 24 * 60 * 60 * 1000;   // a puzzle is up for one day
+  function cleanEntry(data){
+    const { displayName, hintsUsed, timeMs } = data || {};
+    if(!(Number.isFinite(timeMs) && timeMs > 0 && timeMs <= MAX_TIME_MS)) return null;
+    return { timeMs,
+      name: typeof displayName === 'string' && displayName.trim() ? [...displayName].slice(0, 80).join('') : 'Guest',
+      hints: Number.isInteger(hintsUsed) && hintsUsed > 0 ? Math.min(hintsUsed, MAX_HINTS) : 0 };
+  }
+
   const tierNames = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
-  const tierOrder = { easy: 0, medium: 1, hard: 2 };
 
-  async function loadPastLeaderboards(){
-    const container = document.getElementById('past-leaderboards-list');
-    const today = todayKey();
+  // Every finished day, newest first: yesterday (US Eastern, when puzzles change
+  // over) back to the first puzzle. Each day and difficulty is asked for its own
+  // top three, so the board can grow without older winners dropping off.
+  const LAUNCH_DAY = '2026-07-27'; // game.html LAUNCH_DATE_KEY
+  const DAYS_AT_A_TIME = 14;
+  const DAYS_PER_READ = 28; // a link to an old day reads down to it in steps; too many at once time out on a slow connection
+  const pastDays = [];
+  for(let [y, m, d] = easternToday.split('-').map(Number);;){
+    const key = new Date(Date.UTC(y, m - 1, --d)).toISOString().slice(0, 10);
+    if(key < LAUNCH_DAY) break;
+    pastDays.push(key);
+  }
+  let daysShown = 0;
 
-    try{
-      // Query leaderboardEntries (visibility-controlled display layer) instead
-      // of scores (immutable event log) so that opted-out users are excluded.
-      // No orderBy needed — dates are grouped and sorted client-side below.
-      const q = query(
-        collection(db, 'leaderboardEntries'),
-        where('visible', '==', true),
-        limit(1000)
-      );
-      const snap = await getDocs(q);
+  const list = document.getElementById('past-leaderboards-list');
+  const olderBtn = document.getElementById('show-older-btn'), messageEl = document.getElementById('older-message');
 
-      const byDate = {};
-      snap.docs.forEach(docSnap => {
-        const row = docSnap.data();
-        if(row.date === today) return; // today's own scores live on the main leaderboard page, not here
-        if(!byDate[row.date]) byDate[row.date] = { easy: [], medium: [], hard: [] };
-        if(byDate[row.date][row.tier]) byDate[row.date][row.tier].push(row);
-      });
+  // One puzzle's top three. Equal times keep the order the Leaderboard page
+  // gives them (by entry id). Same index as that page.
+  async function topThree(date, tier){
+    const snap = await getDocs(query(
+      collection(db, 'leaderboardEntries'),
+      where('date', '==', date),
+      where('tier', '==', tier),
+      where('visible', '==', true),
+      where('timeMs', '>', 0),
+      orderBy('timeMs', 'asc'),
+      limit(3)
+    ));
+    if(snap.metadata && snap.metadata.fromCache) throw new Error('offline'); // not the same as an empty day
+    return snap.docs.map(d => cleanEntry(d.data())).filter(Boolean);
+  }
 
-      const pastDates = Object.keys(byDate).sort().reverse();
-
-      if(pastDates.length === 0){
-        container.innerHTML = `<div class="empty-state">No past leaderboards yet - check back after today's scores come in!</div>`;
-        return;
-      }
-
-      container.innerHTML = pastDates.map(dateKey => {
-        const dayData = byDate[dateKey];
-        const tierSections = Object.keys(dayData)
-          .sort((a,b) => tierOrder[a] - tierOrder[b])
-          .filter(tier => dayData[tier].length > 0)
-          .map(tier => {
-            const topThree = dayData[tier].sort((a,b) => a.timeMs - b.timeMs).slice(0,3);
-            const rows = topThree.map((row, i) => `
+  function tierHtml(dateKey, tier, entries){
+    const rows = entries.map((row, i) => `
               <div class="score-row">
                 <div class="score-rank">${i+1}</div>
-                <div class="score-name">${escapeHtml(row.displayName || 'Guest')}</div>
-                <div class="score-hints">${'💡'.repeat(row.hintsUsed || 0)}</div>
+                <div class="score-name">${escapeHtml(row.name)}</div>
+                <div class="score-hints">${'💡'.repeat(row.hints)}</div>
                 <div class="score-time">${formatTime(row.timeMs)}</div>
               </div>
             `).join('');
-            // That day's puzzle for this tier, e.g. "EASY  (EN → UNWED)"
-            // (the label's CSS uppercases it). Omitted if there's no data.
-            const day = (typeof PUZZLE_SCHEDULE !== 'undefined') ? PUZZLE_SCHEDULE[dateKey] : null;
-            const puzzle = day && day[tier];
-            const puzzleText = puzzle ? `&nbsp; (${escapeHtml(puzzle.start)} → ${escapeHtml(puzzle.final)})` : '';
-            // The heading opens exactly that date's puzzle and tier in the game's
-            // Past Puzzles mode, which only takes days before today.
-            const label = `${tierNames[tier]}${puzzleText}`;
-            const heading = puzzle && dateKey < easternToday
-              ? `<a class="tier-play" href="game.html?archive=${dateKey}&amp;tier=${tier}&amp;from=leaderboard" aria-label="${tierNames[tier]} (${escapeHtml(puzzle.start)} → ${escapeHtml(puzzle.final)}), play this puzzle from ${prettyDate(dateKey)}">${label}</a>`
-              : label;
-            return `
+    // That day's puzzle for this tier, e.g. "EASY  (EN → UNWED)"
+    // (the label's CSS uppercases it). Omitted if there's no data.
+    const day = (typeof PUZZLE_SCHEDULE !== 'undefined') ? PUZZLE_SCHEDULE[dateKey] : null;
+    const puzzle = day && day[tier];
+    const puzzleText = puzzle ? `&nbsp; (${escapeHtml(puzzle.start)} → ${escapeHtml(puzzle.final)})` : '';
+    // The heading opens exactly that date's puzzle and tier in the game's
+    // Past Puzzles mode, which only takes days before today.
+    const label = `${tierNames[tier]}${puzzleText}`;
+    const heading = puzzle
+      ? `<a class="tier-play" href="game.html?archive=${dateKey}&amp;tier=${tier}&amp;from=leaderboard" aria-label="${tierNames[tier]} (${escapeHtml(puzzle.start)} → ${escapeHtml(puzzle.final)}), play this puzzle from ${prettyDate(dateKey)}">${label}</a>`
+      : label;
+    return `
               <div class="tier-row">
                 <div class="tier-label">${heading}</div>
                 ${rows}
               </div>
             `;
-          }).join('');
-        return `
-          <div class="day-card" id="day-${escapeHtml(dateKey)}">
-            <div class="day-date">${prettyDate(dateKey)}</div>
-            ${tierSections}
-          </div>
-        `;
-      }).join('');
-
-      // The browser's native URL-fragment scroll only fires once, at
-      // initial page load - long before this async content exists in
-      // the DOM. It doesn't retry once a matching element does show up,
-      // so this scroll has to be done manually here instead.
-      // Coming Back from a puzzle returns to where the heading was clicked
-      // (saved in this history entry); a refresh keeps the current position.
-      const reloaded = performance.getEntriesByType('navigation')[0]?.type === 'reload';
-      if(!reloaded && history.state && history.state.replayScrollY !== undefined){
-        window.scrollTo(0, history.state.replayScrollY);
-      } else if(window.location.hash){
-        const target = document.getElementById(window.location.hash.slice(1));
-        if(target) target.scrollIntoView({ block: 'start' });
-      }
-    }catch(e){
-      console.error('Past leaderboards failed to load:', e);
-      container.innerHTML = `<div class="empty-state">Couldn't load past leaderboards right now - try refreshing.</div>`;
-    }
   }
 
-  document.getElementById('past-leaderboards-list').addEventListener('click', (e) => {
-    if(e.target.closest('.tier-play')) history.replaceState({ replayScrollY: window.scrollY }, '');
+  // Adds the next days. If one can't be read it stops there and says so: a day
+  // is never quietly left out. Days nobody finished have no card, so
+  // it carries on until there is something to show.
+  async function showDays(count){
+    olderBtn.disabled = true;
+    olderBtn.textContent = 'Loading…';
+    messageEl.textContent = '';
+    const newFrom = list.querySelectorAll('.day-card').length;
+    try{
+      while(count > 0 && daysShown < pastDays.length){
+        const days = pastDays.slice(daysShown, daysShown + Math.min(count, DAYS_PER_READ));
+        const cards = await Promise.all(days.map(async dateKey => {
+          const tiers = Object.keys(tierNames);
+          const entries = await Promise.all(tiers.map(tier => topThree(dateKey, tier)));
+          const sections = tiers.map((tier, i) => entries[i].length ? tierHtml(dateKey, tier, entries[i]) : '').join('');
+          return sections && `
+          <div class="day-card" id="day-${dateKey}">
+            <div class="day-date">${prettyDate(dateKey)}</div>
+            ${sections}
+          </div>
+        `;
+        }));
+        const html = cards.join('');
+        if(!daysShown) list.innerHTML = '';
+        list.insertAdjacentHTML('beforeend', html);
+        daysShown += days.length;
+        count -= days.length;
+        if(count <= 0 && list.querySelectorAll('.day-card').length === newFrom) count = DAYS_AT_A_TIME;
+      }
+      if(!list.querySelector('.day-card')) list.innerHTML = `<div class="empty-state">No past leaderboards yet - check back after today's scores come in!</div>`;
+    }catch(e){
+      console.error('Past leaderboards failed to load:', e);
+      if(!daysShown) list.innerHTML = `<div class="empty-state">Couldn't load past leaderboards right now - try refreshing.</div>`;
+      else messageEl.textContent = "Couldn't load older days right now - try again.";
+    }
+    olderBtn.hidden = !daysShown || daysShown >= pastDays.length;
+    olderBtn.disabled = false;
+    olderBtn.textContent = 'Show Older Days';
+    return list.querySelectorAll('.day-card')[newFrom]; // the first one added
+  }
+
+  olderBtn.addEventListener('click', async () => {
+    const usedKeyboard = olderBtn.matches(':focus-visible');
+    const first = await showDays(DAYS_AT_A_TIME);
+    if(olderBtn.hidden && !first) messageEl.textContent = "That's every past leaderboard.";
+    // Kept with this history entry, so a refresh or Back shows as many days again.
+    history.replaceState({ ...history.state, daysShown }, '');
+    if(usedKeyboard && first){ first.tabIndex = -1; first.focus({ preventScroll: true }); } // carry on reading from there
   });
 
-  loadPastLeaderboards();
+  list.addEventListener('click', (e) => {
+    if(e.target.closest('.tier-play')) history.replaceState({ replayScrollY: window.scrollY, daysShown }, '');
+  });
+
+  (async () => {
+    // A link to one day (#day-2026-12-01), or coming Back, needs the days down to it.
+    const linked = pastDays.indexOf(window.location.hash.replace('#day-', '')) + 1;
+    const before = Number(history.state && history.state.daysShown) || 0;
+    await showDays(Math.max(DAYS_AT_A_TIME, linked, Math.min(before, pastDays.length)));
+
+    // The browser's native URL-fragment scroll only fires once, at
+    // initial page load - long before this async content exists in
+    // the DOM. It doesn't retry once a matching element does show up,
+    // so this scroll has to be done manually here instead.
+    // Coming Back from a puzzle returns to where the heading was clicked
+    // (saved in this history entry); a refresh keeps the current position.
+    const reloaded = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+    if(!reloaded && history.state && history.state.replayScrollY !== undefined){
+      window.scrollTo(0, history.state.replayScrollY);
+    } else if(window.location.hash){
+      const target = document.getElementById(window.location.hash.slice(1));
+      if(target) target.scrollIntoView({ block: 'start' });
+    }
+  })();
 </script>
 <!-- Site footer (same links and look as index.html / game.html) -->
 <style>
