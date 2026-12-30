@@ -110,12 +110,12 @@ module.exports = run('Replaying from Past Leaderboards', [
     assertEqual(Object.fromEntries(Object.keys(mine).map(x => [x, d[x]])), mine, 'leaderboard entry, score and cloud progress');
     await ctx.close();
   }],
-  ['guests are not offered sign-in during a replay, but still are elsewhere', async ({ browser, base }) => {
+  ['guests can sign in during a replay, as everywhere else; only a replay has the return link', async ({ browser, base }) => {
     const { ctx, page } = await start(browser);
     const menu = async () => { await page.click('#account-icon-btn'); return page.$$eval('.account-dropdown a', as => as.filter(a => a.offsetParent).map(a => a.textContent)); };
     await page.goto(base + '/past-leaderboards.html'); await headings(page);
     await openReplay(page, '2026-12-21', 'easy');
-    assertEqual(await menu(), ['Past puzzles', 'Leaderboard'], 'replay menu');
+    assertEqual([await menu(), await page.$$eval('.replay-back', e => e.length)], [['Past puzzles', 'Leaderboard', 'Create account', 'Log in'], 1], 'replay menu');
     for(const url of ['/game.html?archive=2026-12-21', '/game.html?archive=2026-12-21&tier=hard', '/game.html?play=today']){
       await page.goto(base + url); await ready(page);
       assertEqual([await menu(), await page.$$eval('.replay-back', e => e.length)], [['Past puzzles', 'Leaderboard', 'Create account', 'Log in'], 0], url);

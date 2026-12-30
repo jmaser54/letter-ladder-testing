@@ -23,6 +23,7 @@ NODE_PATH=$(npm root -g) node tests/feedback-messages.test.js
 NODE_PATH=$(npm root -g) node tests/past-leaderboards-puzzles.test.js
 NODE_PATH=$(npm root -g) node tests/leaderboard-replay.test.js
 NODE_PATH=$(npm root -g) node tests/archive-baseline.test.js
+NODE_PATH=$(npm root -g) node tests/guest-transfer.test.js
 NODE_PATH=$(npm root -g) node tests/share-modal.test.js
 NODE_PATH=$(npm root -g) node tests/howto-onboarding.test.js
 NODE_PATH=$(npm root -g) node tests/menus-and-login.test.js

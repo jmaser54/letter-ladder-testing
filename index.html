@@ -642,6 +642,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       // module, and use the existing showAccountForm flow. But since we
       // want the user fully logged in before reaching the game, we do the
       // auth directly here using the same Firebase SDK we already imported.
+      // Note which daily puzzle a guest was on; the game page brings it over to
+      // the account (transferGuestDaily). Dropped again if nobody signs in.
+      const PENDING_KEY = 'letterladder:pendingGuestBackfill', notedBefore = localStorage.getItem(PENDING_KEY);
+      if(!localStorage.getItem('letterladder:accountUsername')) localStorage.setItem(PENDING_KEY, new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
+      let signedIn = false;
       try{
         const { getFirestore, collection, query, where, limit, getDocs, setDoc, getDoc, doc } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
@@ -664,15 +669,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         }
 
         if(isLogin){
-          // Save anon UID before signing in so backfill can delete old guest docs
-          if(auth.currentUser && auth.currentUser.isAnonymous){
-            sessionStorage.setItem('letterladder:anonUidForCleanup', auth.currentUser.uid);
-          }
           const r = await signInPlayer({ typed: username, password, findPlayerByUsername, usernameToSyntheticEmail,
             readPlayer: uid => getDoc(doc(db, 'players', uid)).then(s => s.exists() ? s.data() : null),
             readRecovery: uid => getDoc(doc(db, 'playerRecovery', uid)).then(s => s.exists() ? s.data() : null),
             signIn: email => signInWithEmailAndPassword(auth, email, password), signOut: () => signOut(auth) });
           if(r.error){ errorEl.textContent = r.error; return; }
+          signedIn = true;
           await refreshLoginCopies({ user: r.user, password, db, doc, getDoc, setDoc }).catch(e => console.error('[account] could not update the encrypted sign-in email:', e));
           // A new email is confirmed once Firebase signs the player in under it;
           // only then is it the recovery email (game.html Step 10 does the same).
@@ -683,20 +685,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           }).catch(() => {});
           const loggedInUsername = r.username;
           localStorage.setItem('letterladder:accountUsername', loggedInUsername);
-          // Migrate guest localStorage keys and signal game.html to backfill
-          // scores/stats — same as the create account path.
-          const guestPrefix = 'letterladder:guest:';
-          const newPrefix = `letterladder:${loggedInUsername}:`;
-          const keysToMigrate = [];
-          for(let i = 0; i < localStorage.length; i++){
-            const k = localStorage.key(i);
-            if(k && k.startsWith(guestPrefix)) keysToMigrate.push(k);
-          }
-          for(const oldKey of keysToMigrate){
-            const newKey = newPrefix + oldKey.slice(guestPrefix.length);
-            localStorage.setItem(newKey, localStorage.getItem(oldKey));
-          }
-          sessionStorage.setItem('letterladder:pendingGuestBackfill', loggedInUsername);
           overlay.remove();
           // Pull playerStats from Firestore so the streak is available in
           // localStorage immediately — otherwise getStreak() returns 0 because
@@ -735,12 +723,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           if(trimmedEmail && !looksLikeEmail(trimmedEmail)){ errorEl.textContent = 'Please enter a valid email address, or leave it blank.'; return; }
           // Always the username-only address: an email is attached once confirmed.
           const registeredEmail = usernameToSyntheticEmail(username);
-          // Save the anonymous UID before account creation so the backfill
-          // can delete the old guest score docs from the leaderboard.
-          if(auth.currentUser && auth.currentUser.isAnonymous){
-            sessionStorage.setItem('letterladder:anonUidForCleanup', auth.currentUser.uid);
-          }
-
           const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
           await setDoc(doc(db, 'players', cred.user.uid), {
             username: username.trim(),
@@ -749,28 +731,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             authEmail: registeredEmail,
           });
           localStorage.setItem('letterladder:accountUsername', username.trim());
-
-          // Migrate all guest-scoped localStorage keys to the new account
-          // scope right now, before navigating to the game page. This
-          // transfers today's puzzle progress (guesses, timer state) so
-          // it isn't lost when the account scope changes.
-          const guestPrefix = 'letterladder:guest:';
-          const newPrefix = `letterladder:${username.trim()}:`;
-          const keysToMigrate = [];
-          for(let i = 0; i < localStorage.length; i++){
-            const k = localStorage.key(i);
-            if(k && k.startsWith(guestPrefix)) keysToMigrate.push(k);
-          }
-          for(const oldKey of keysToMigrate){
-            const newKey = newPrefix + oldKey.slice(guestPrefix.length);
-            localStorage.setItem(newKey, localStorage.getItem(oldKey));
-            // Keep the guest key too — game.html's backfill reads it to
-            // know what scores to re-submit under the new account name.
-          }
-
-          // Signal game.html to run the guest→account backfill on load
-          // (stats counting + score re-submission under the real username).
-          sessionStorage.setItem('letterladder:pendingGuestBackfill', username.trim());
+          signedIn = true;
 
           const emailSent = trimmedEmail ? await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: verifyBeforeUpdateEmail,
             savePending: (uid, pendingEmail) => setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })
@@ -791,6 +752,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           : err.message || 'Something went wrong. Please try again.';
         overlay.querySelector('#auth-error').textContent = msg;
       }finally{
+        if(!signedIn){ if(notedBefore) localStorage.setItem(PENDING_KEY, notedBefore); else localStorage.removeItem(PENDING_KEY); }
         setBusy(false);
       }
     });
@@ -928,7 +890,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       localStorage.removeItem('letterladder:accountUsername');
       // Leftover guest progress goes too, as on Log out: logging back in would
       // copy it over the account's own. (Kept if a new account still needs it.)
-      if(!sessionStorage.getItem('letterladder:pendingGuestBackfill')){
+      if(!localStorage.getItem('letterladder:pendingGuestBackfill')){
         for(const k of Object.keys(localStorage)) if(k.startsWith('letterladder:guest:')) localStorage.removeItem(k);
       }
       if(!document.querySelector('.confirm-overlay')){

@@ -12,7 +12,8 @@ async function form(page, base, pg, link, name, pw, email){
   await page.goto(`${base}/${pg}.html`); await page.waitForSelector('#account-icon-btn'); if(pg === 'game') await page.waitForFunction(() => window.LetterLadderAuth && accountScopeReady === true, null, { timeout: 15000 });
   const [u, p, b, e, em] = F[pg]; await page.click('#account-icon-btn'); await page.click(`.account-dropdown a:has-text("${link}")`); await page.fill(u, name); await page.fill(p, pw); if(email) await page.fill(em, email); await page.click(b);
   await page.waitForFunction(e => localStorage.getItem('letterladder:accountUsername') || (document.querySelector(e) || {}).textContent, e, { timeout: 15000 });
-  const error = await page.evaluate(e => (document.querySelector(e) || {}).textContent || '', e); await page.waitForTimeout(1300);
+  const error = await page.evaluate(e => (document.querySelector(e) || {}).textContent || '', e).catch(e => { if(/navigation/.test(e.message)) return ''; throw e; }); // reloading: signed in
+  await page.waitForTimeout(1300);
   return { name: await page.evaluate(() => localStorage.getItem('letterladder:accountUsername')), error, c: await cfg(page) };
 }
 const logOut = page => change(page, c => { c.user = null; });
