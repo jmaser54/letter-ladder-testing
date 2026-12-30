@@ -46,6 +46,19 @@ const mk = (browser, o = {}) => newPage(browser, { now: NOW, ...o, fake: o.fake 
 const guestTime = p => p.evaluate(T => localStorage[`letterladder:guest:${T}:easy:timerElapsedMs`], T);
 const boardTime = (p, id) => p.evaluate(id => JSON.parse(sessionStorage.getItem('__fake_fb')).docs['leaderboardEntries/' + id].timeMs, id);
 
+// Every leaderboard entry in full, and how many this page load has written.
+const entries = p => p.evaluate(() => Object.fromEntries(Object.entries((JSON.parse(sessionStorage.getItem('__fake_fb') || '{}')).docs || {}).filter(([k]) => k.startsWith('leaderboardEntries/')).map(([k, v]) => [k.slice(19), v]).sort()));
+const boardWrites = p => p.evaluate(() => (window.__FAKE_FB_WRITES || []).filter(w => w.path.startsWith('leaderboardEntries/')).length);
+// Guest anon1 has solved Easy in 4 s; the account has its own Easy entry. Around
+// them, entries that share the day, puzzle or time but aren't this guest's.
+async function conflict(browser, base, docs = {}, extra = {}, ls = {}){
+  const e = (id, o) => ({ [`leaderboardEntries/${id}`]: { date: T, tier: 'easy', displayName: 'Guest', timeMs: 4000, hintsUsed: 0, visible: true, uid: 'anon1', isGuest: true, createdAt: 1, ...o } });
+  const g = `letterladder:guest:${T}:easy`, clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+  const all = { ...e(`anon1_${T}_easy`), ...e('anon1_2026-12-28_easy', { date: '2026-12-28' }), ...e(`anon1_${T}_medium`, { tier: 'medium' }), ...e(`zed_${T}_easy`, { uid: 'zed' }), ...entry(`pat_${T}_easy`, 'pat', 20000), ...docs };
+  const r = await mk(browser, { fake: { ...fake(clean(all)), user: { uid: 'anon1', isAnonymous: true }, ...extra }, localStorage: clean({ [g]: DONE, [g + ':solvedCounted']: '1', [g + ':timerElapsedMs']: '4000', ...ls }) });
+  await r.page.goto(base + '/how-to-play.html'); return r;
+}
+
 const cases = [
   ...['game', 'home'].flatMap(from => ['login', 'create'].map(mode => [`${mode} on the ${from} page: a finished Easy and a started Medium move over, counted once`, async ({ browser, base }) => {
     const { ctx, page: p } = await mk(browser); await open(p, base + '/game.html');
@@ -191,6 +204,49 @@ const cases = [
     p.allow = true; await open(p, base + '/game.html?play=today'); await p.waitForTimeout(700);
     assertEqual(await seen(), ['anon1_2026-12-28_easy', `anon1_${T}_medium`, `pat_${T}_easy`, `zed_${T}_easy`], 'only that one'); const s = await state(p);
     assertEqual([s.stats, s.pending, await p.evaluate(() => JSON.parse(sessionStorage.getItem('__fake_fb')).guest || null)], [WON, null, null], 'counted once, guest session let go'); await ctx.close();
+  }],
+  // The account already has its own entry (20 s); the guest signing in has another (4 s).
+  ...[['game', 'game page'], ['home', 'home page']].map(([from, label]) => [`account already on the board, ${label}: its result is untouched and only this guest's own entry is hidden`, async ({ browser, base }) => {
+    const { ctx, page: p } = await conflict(browser, base); const before = await entries(p);
+    await p.goto(base + (from === 'game' ? '/game.html' : '/index.html')); await p.waitForTimeout(900); await signIn(p);
+    if(from === 'home'){ assertEqual(await entries(p), before, 'nothing before the account is checked'); await open(p, base + '/game.html?play=today'); } await p.waitForTimeout(700);
+    const mine = `anon1_${T}_easy`, want = { ...before, [mine]: { ...before[mine], visible: false } }, s = await state(p);
+    assertEqual(await entries(p), want, 'every entry, in full'); assertEqual([s.stats, s.words[0], s.scores, s.pending], [KEPT, null, [], null], 'account otherwise as it was');
+    assertEqual(await p.evaluate(T => [localStorage[`letterladder:guest:${T}:easy`], localStorage.getItem('letterladder:guestClaim')], T), [DONE, null], 'guest game kept, claim over');
+    await open(p, base + '/game.html?play=today'); await p.waitForTimeout(500); assertEqual(await boardWrites(p), 0, 'reload: no further change');
+    await p.click('#account-icon-btn'); await Promise.all([p.waitForNavigation(), p.click('#account-logout-btn')]); await p.waitForTimeout(400); await open(p, base + '/game.html?play=today'); await signIn(p); await p.waitForTimeout(500);
+    assertEqual([await entries(p), await boardWrites(p)], [want, 0], 'signing in again: no further change'); await ctx.close();
+  }]),
+  ['same, if hiding fails: signed in, nothing lost, and the retry changes that one entry only', async ({ browser, base }) => {
+    const { ctx, page: p } = await conflict(browser, base); const before = await entries(p);
+    await p.addInitScript(() => { const t = setInterval(() => { const A = window.LetterLadderAuth; if(!A) return; clearInterval(t); const o = A.hideGuestEntries; A.hideGuestEntries = (...a) => localStorage.testAllow ? o(...a) : Promise.reject(new Error('offline')); }, 1); });
+    await p.goto(base + '/game.html'); await p.waitForTimeout(900); await signIn(p);
+    assertEqual([await p.evaluate(() => accountScope), await entries(p), (await state(p)).pending, await p.evaluate(T => localStorage[`letterladder:guest:${T}:easy`], T)], ['Pat', before, T, DONE], 'signed in, unchanged, to be retried');
+    await p.evaluate(() => { localStorage.testAllow = 1; }); await open(p, base + '/game.html?play=today'); await p.waitForTimeout(600); const mine = `anon1_${T}_easy`;
+    assertEqual([await entries(p), (await state(p)).pending], [{ ...before, [mine]: { ...before[mine], visible: false } }, null], 'retry'); await ctx.close();
+  }],
+  ['never hidden: two candidate entries, another time, an unfinished guest game, or an account that is not on the board', async ({ browser, base }) => {
+    const e = o => ({ date: T, tier: 'easy', displayName: 'Guest', timeMs: 4000, hintsUsed: 0, visible: true, uid: 'anon1', isGuest: true, createdAt: 1, ...o });
+    for(const [what, docs, ls] of [['two candidates', { 'leaderboardEntries/odd': e() }, {}], ['another time', { [`leaderboardEntries/anon1_${T}_easy`]: e({ timeMs: 4001 }) }, {}],
+      ['account game only in progress', { [`leaderboardEntries/pat_${T}_easy`]: undefined, ...progress({ easy: '{"3":"she"}', 'easy:startedCounted': '1' }) }, {}],
+      ['guest did not finish it', {}, { [`letterladder:guest:${T}:easy`]: '{"3":"her"}', [`letterladder:guest:${T}:easy:solvedCounted`]: undefined, [`letterladder:guest:${T}:easy:timerElapsedMs`]: undefined }]]){
+      const { ctx, page: p } = await conflict(browser, base, docs, {}, ls); const before = await entries(p);
+      await p.goto(base + '/game.html'); await p.waitForTimeout(900); await signIn(p); await p.waitForTimeout(400); assertEqual([await entries(p), await p.evaluate(() => accountScope)], [before, 'Pat'], what); await ctx.close();
+    }
+  }],
+  ['an old or unrelated guest session is never claimed by a later sign-in', async ({ browser, base }) => {
+    // Set aside by some earlier sign-in; its entry matches in day, puzzle and time.
+    const old = { [`leaderboardEntries/old1_${T}_easy`]: { date: T, tier: 'easy', displayName: 'Guest', timeMs: 4000, hintsUsed: 0, visible: true, uid: 'old1', isGuest: true, createdAt: 1 } };
+    const claim = o => JSON.stringify({ guest: 'old1', account: 'pat', day: T, ...o }), NOTE = { 'letterladder:pendingGuestBackfill': T };
+    for(const [what, user, ls] of [['no guest session now, finished claim left behind', null, { 'letterladder:guestClaim': claim() }], ['no claim at all', null, {}],
+      ['claim of another account', null, { ...NOTE, 'letterladder:guestClaim': claim({ account: 'sam' }) }], ['claim for another day', null, { ...NOTE, 'letterladder:guestClaim': claim({ day: '2026-12-28' }) }],
+      ['claim names a different guest than the session', null, { ...NOTE, 'letterladder:guestClaim': claim({ guest: 'anon1' }) }]]){
+      const { ctx, page: p } = await conflict(browser, base, old, { user, guest: { uid: 'old1', isAnonymous: true } }, ls); const before = await entries(p);
+      await p.goto(base + '/game.html'); await p.waitForTimeout(900); await signIn(p); await p.waitForTimeout(400); assertEqual(await entries(p), before, what); await ctx.close();
+    }
+    // A current guest is claimed instead of the old one.
+    const { ctx, page: p } = await conflict(browser, base, old, { guest: { uid: 'old1', isAnonymous: true } }, { ...NOTE, 'letterladder:guestClaim': claim() }); await p.goto(base + '/game.html'); await p.waitForTimeout(900); await signIn(p); await p.waitForTimeout(400);
+    const e = await entries(p); assertEqual([e[`anon1_${T}_easy`].visible, e[`old1_${T}_easy`].visible], [false, true], 'current guest only'); await ctx.close();
   }],
   ['signed in at home: survives closing the browser, and logging out first does not delete it', async ({ browser, base }) => {
     const { ctx, page: p } = await mk(browser); await open(p, base + '/game.html'); await play(p, WORDS.easy); await p.goto(base + '/index.html'); await p.waitForTimeout(400); await signIn(p);

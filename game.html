@@ -816,8 +816,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       // Firebase no longer holds their username-only address.
       if(await findPlayerByUsername(username)) throw { code: 'auth/email-already-in-use' };
       const registeredEmail = usernameToSyntheticEmail(username);
-      await keepGuest();
+      const claimedBy = await keepGuest();
       const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
+      if(claimedBy) claimedBy(cred.user.uid);
       // The player's chosen username, plus a lowercased copy for
       // case-insensitive lookups. authEmail is the address login needs before
       // the player is signed in (username-only, so not personal).
@@ -849,9 +850,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   // halfway (which used to make login lose the guest's game).
   let identityCheck = null;
   // A guest's session is set aside before it is replaced (see guest-entry.js).
-  const guestEntry = () => import('./guest-entry.js?v=1');
+  const guestEntry = () => import('./guest-entry.js?v=2');
   const keepGuest = () => auth.currentUser && auth.currentUser.isAnonymous
-    ? guestEntry().then(m => m.keepGuest(app, auth.currentUser)).catch(e => console.error('[leaderboard] guest session not kept:', e)) : null;
+    ? guestEntry().then(m => m.keepGuest(app, auth)).catch(e => console.error('[leaderboard] guest session not kept:', e)) : null;
   function holdAccountLoading(){
     let checked;
     const check = identityCheck = new Promise(resolve => { checked = resolve; });
@@ -859,16 +860,16 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   }
   async function login(username, password){
     const release = holdAccountLoading();
-    let loggedIn = false;
+    let loggedIn = false, claimedBy = null;
     try{
-      await keepGuest();
       // Handles every account record format, password resets and email
       // changes (see email-crypto.js).
       const r = await signInPlayer({ typed: username, password, findPlayerByUsername, usernameToSyntheticEmail,
         readPlayer: uid => getDoc(doc(db, 'players', uid)).then(s => s.exists() ? s.data() : null),
         readRecovery: uid => getDoc(doc(db, 'playerRecovery', uid)).then(s => s.exists() ? s.data() : null),
-        signIn: email => signInWithEmailAndPassword(auth, email, password), signOut: () => signOut(auth) });
+        signIn: async email => { claimedBy = await keepGuest(); return signInWithEmailAndPassword(auth, email, password); }, signOut: () => signOut(auth) });
       if(r.error) return { success: false, error: r.error };
+      if(claimedBy) claimedBy(r.user.uid);
       // Accounts whose players doc went missing get it recreated here, so
       // their leaderboard setting has a real document behind it.
       try{
@@ -1035,7 +1036,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     onAuthReady: (callback) => onAuthStateChanged(auth, user => identityCheck ? identityCheck.then(() => callback(user)) : callback(user)),
     db, doc, setDoc, getDoc, getDocFromServer, deleteDoc, collection, query, where, orderBy, limit, getDocs,
     ensurePlayerDoc, leaderboardVisibilityFor, repairHiddenEntries,
-    hideGuestEntries: (day, times) => guestEntry().then(m => m.hideGuestEntries(app, day, times)),
+    hideGuestEntries: (day, times) => guestEntry().then(m => m.hideGuestEntries(app, auth.currentUser.uid, day, times)),
   };
   onAuthStateChanged(auth, user => window.LetterLadderHowTo?.authChanged(user));
 </script>
@@ -1930,7 +1931,7 @@ async function transferGuestDaily(day){
   // The clock starts by itself when a puzzle is opened; anything else was played.
   const isPlayed = saves => Object.keys(saves).some(k => k !== 'timerStartedAt' && k !== 'timerAccumulatedMs');
   const guestSaves = tier => tierSaves(getTodaysProgressSnapshot(day, 'guest'), tier);
-  const done = () => localStorage.removeItem(PENDING_GUEST_DAY_KEY);
+  const done = () => { localStorage.removeItem(PENDING_GUEST_DAY_KEY); localStorage.removeItem('letterladder:guestClaim'); };
   if(!TIERS.some(tier => isPlayed(guestSaves(tier)))){ done(); return null; }
 
   const mine = name => auth.getDocs(auth.query(auth.collection(auth.db, name), auth.where('uid', '==', user.uid), auth.where('date', '==', day)));
@@ -1941,13 +1942,14 @@ async function transferGuestDaily(day){
   ]);
   if(results.some(r => r.metadata && r.metadata.fromCache)) throw new Error('offline'); // an empty cache isn't an empty account
   const cloud = (progress.exists() && progress.data().snapshot) || {};
-  const hasResult = new Set(results.flatMap(r => r.docs.map(d => d.data().tier)));
+  const tiersIn = r => r.docs.map(d => d.data().tier);
+  const hasResult = new Set(results.flatMap(tiersIn)), hasEntry = new Set(tiersIn(results[1]));
   if(day !== dateKey || isArchiveMode) await pullDailyProgressFromCloudIfNeeded(day); // Step 4 only covers the page's own puzzle
   if(accountScope !== scope || auth.getCurrentUser()?.uid !== user.uid) return null;
 
   // From here to the return nothing waits.
   const key = (tier, name, who = scope) => `letterladder:${who}:${day}:${tier}${name && ':' + name}`;
-  const stats = loadStats(), moved = [], toSubmit = [];
+  const stats = loadStats(), moved = [], toSubmit = [], toHide = {};
   // After midnight, loading has already ended a streak that this day continues.
   const extendStreak = name => {
     const before = (savedStats.exists() && savedStats.data()[name]) || {}, stat = stats[name];
@@ -1971,7 +1973,11 @@ async function transferGuestDaily(day){
     const again = (won && guest.timerElapsedMs && own.solvedCounted && own.timerElapsedMs === guest.timerElapsedMs)
       || Object.keys(guest).every(k => own[k] === guest[k]);
     if(!again){
-      if(isPlayed(own) || isPlayed(tierSaves(cloud, tier)) || hasResult.has(tier) || stats[tier].lastSolvedDate === day) continue;
+      if(isPlayed(own) || isPlayed(tierSaves(cloud, tier)) || hasResult.has(tier) || stats[tier].lastSolvedDate === day){
+        // The account's own stays. If it is on the leaderboard, the guest's isn't listed beside it.
+        if(won && guest.timerElapsedMs && hasEntry.has(tier)) toHide[tier] = Number(guest.timerElapsedMs);
+        continue;
+      }
       for(const k of Object.keys(own)) localStorage.removeItem(key(tier, k));
       for(const k of Object.keys(guest)) localStorage.setItem(key(tier, k), guest[k]);
       // Counted as if played signed in (markPlayedIfNeeded, markSolvedIfNeeded,
@@ -1986,14 +1992,15 @@ async function transferGuestDaily(day){
       }
     }
     moved.push(tier);
-    if(won) toSubmit.push(tier);
+    if(won){ toSubmit.push(tier); if(guest.timerElapsedMs) toHide[tier] = Number(guest.timerElapsedMs); }
   }
   const wonNow = tier => localStorage.getItem(key(tier, 'solvedCounted')) && !localStorage.getItem(key(tier, 'solutionRevealedAsLoss'));
   if(counted && TIERS.every(tier => PUZZLE_SCHEDULE[day][tier] && wonNow(tier))){
     extendStreak('total');
     localStorage.setItem(`letterladder:${scope}:${day}:summitShown`, '1'); // celebrated as a guest already
   }
-  if(!moved.length){ done(); return null; } // the account has its own game everywhere
+  const hideGuestEntries = async () => { if(Object.keys(toHide).length) await auth.hideGuestEntries(day, toHide); };
+  if(!moved.length) return async () => { if(accountScope === scope){ await hideGuestEntries(); done(); } }; // the account has its own game everywhere
   localStorage.setItem(`letterladder:${scope}:${day}:lastModifiedAt`, String(Date.now()));
   rebaselineProgressComparison();
   if(counted) saveStats(stats);
@@ -2005,8 +2012,7 @@ async function transferGuestDaily(day){
     for(const tier of toSubmit){
       if(await submitCurrentScore(tier, scope, true, day) === false) throw new Error(`${tier} result not saved`);
     }
-    // The account has it now: take the guest's own entry for the same solve off the board.
-    if(toSubmit.length) await auth.hideGuestEntries(day, Object.fromEntries(toSubmit.map(tier => [tier, Number(localStorage.getItem(key(tier, 'timerElapsedMs')))])));
+    await hideGuestEntries(); // the account has its results now
     for(const tier of moved) for(const k of Object.keys(guestSaves(tier))) localStorage.removeItem(key(tier, k, 'guest'));
     done();
   };
@@ -2437,6 +2443,7 @@ function showAccountForm(mode){
     // syncing: what is on this page isn't the account's.
     const notedBefore = localStorage.getItem(PENDING_GUEST_DAY_KEY), wasReady = accountScopeReady;
     if(accountScope === 'guest') localStorage.setItem(PENDING_GUEST_DAY_KEY, guestDayNow());
+    if(!notedBefore) localStorage.removeItem('letterladder:guestClaim'); // an earlier sign-in's, long finished
     accountScopeReady = false;
     const result = isLogin
       ? await window.LetterLadderAuth.login(username, password)

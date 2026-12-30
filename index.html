@@ -553,6 +553,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           // stays on this device, for the next sign-in.
           const waiting = localStorage.getItem('letterladder:pendingGuestBackfill');
           localStorage.removeItem('letterladder:pendingGuestBackfill');
+          localStorage.removeItem('letterladder:guestClaim');
           for(let i = 0; i < localStorage.length; i++){
             const k = localStorage.key(i);
             if(k && k.startsWith(guestPrefix) && !(waiting && k.startsWith(`${guestPrefix}${waiting}:`))) toRemove.push(k);
@@ -650,6 +651,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       // the account (transferGuestDaily). Dropped again if nobody signs in.
       const PENDING_KEY = 'letterladder:pendingGuestBackfill', notedBefore = localStorage.getItem(PENDING_KEY);
       if(!localStorage.getItem('letterladder:accountUsername')) localStorage.setItem(PENDING_KEY, new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }));
+      if(!notedBefore) localStorage.removeItem('letterladder:guestClaim'); // an earlier sign-in's, long finished
       let signedIn = false;
       try{
         const { getFirestore, collection, query, where, limit, getDocs, setDoc, getDoc, doc } =
@@ -662,7 +664,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         const db = getFirestore(app);
         // A guest's session is set aside before it is replaced (see guest-entry.js).
         const keepGuest = () => auth.currentUser && auth.currentUser.isAnonymous
-          ? import('./guest-entry.js?v=1').then(m => m.keepGuest(app, auth.currentUser)).catch(e => console.error('[leaderboard] guest session not kept:', e)) : null;
+          ? import('./guest-entry.js?v=2').then(m => m.keepGuest(app, auth)).catch(e => console.error('[leaderboard] guest session not kept:', e)) : null;
 
         function normalizeUsername(u){ return u.toLowerCase().trim(); }
         function usernameToSyntheticEmail(u){ return `${normalizeUsername(u)}@letterladder.user`; }
@@ -676,13 +678,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         }
 
         if(isLogin){
-          await keepGuest();
+          let claimedBy = null;
           const r = await signInPlayer({ typed: username, password, findPlayerByUsername, usernameToSyntheticEmail,
             readPlayer: uid => getDoc(doc(db, 'players', uid)).then(s => s.exists() ? s.data() : null),
             readRecovery: uid => getDoc(doc(db, 'playerRecovery', uid)).then(s => s.exists() ? s.data() : null),
-            signIn: email => signInWithEmailAndPassword(auth, email, password), signOut: () => signOut(auth) });
+            signIn: async email => { claimedBy = await keepGuest(); return signInWithEmailAndPassword(auth, email, password); }, signOut: () => signOut(auth) });
           if(r.error){ errorEl.textContent = r.error; return; }
           signedIn = true;
+          if(claimedBy) claimedBy(r.user.uid);
           await refreshLoginCopies({ user: r.user, password, db, doc, getDoc, setDoc }).catch(e => console.error('[account] could not update the encrypted sign-in email:', e));
           // A new email is confirmed once Firebase signs the player in under it;
           // only then is it the recovery email (game.html Step 10 does the same).
@@ -731,8 +734,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           if(trimmedEmail && !looksLikeEmail(trimmedEmail)){ errorEl.textContent = 'Please enter a valid email address, or leave it blank.'; return; }
           // Always the username-only address: an email is attached once confirmed.
           const registeredEmail = usernameToSyntheticEmail(username);
-          await keepGuest();
+          const claimedBy = await keepGuest();
           const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
+          if(claimedBy) claimedBy(cred.user.uid);
           await setDoc(doc(db, 'players', cred.user.uid), {
             username: username.trim(),
             usernameLower: normalizeUsername(username),
