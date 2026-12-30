@@ -4704,6 +4704,8 @@ let ownerCheckDone = false;
   if(window.LetterLadderAuth){
     window.LetterLadderAuth.onAuthReady(async () => {
       const player = window.LetterLadderAuth.getCurrentUser();
+      // A deletion that was cut short is finished first; going on would build the account again.
+      if(player && localStorage.getItem('letterladder:deletionPending') === player.uid){ window.location.replace('delete-account.html'); return; }
       // Signed out without choosing to: Firebase ends every session when an
       // email is confirmed or a password is reset. The stale name is dropped (a
       // result must never be filed half as them, half as a guest) and the login

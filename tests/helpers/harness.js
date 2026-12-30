@@ -93,9 +93,18 @@ const STUBS = {
     }
     export const EmailAuthProvider = { credential: (email, password) => ({ email, password }) };
     export async function reauthenticateWithCredential(user, cred){
+      if(cfg().reauthError) throw authError(cfg().reauthError);
       if(!accounts().some(x => x.uid === user.uid && x.email === cred.email && x.password === cred.password)) throw authError('auth/invalid-credential');
     }
-    export async function deleteUser(){}
+    // __FAKE_FB.deleteUserErrors: codes for the next tries ('lost' = done, but the answer never arrives).
+    const step = s => { const l = JSON.parse(sessionStorage.getItem('__fake_steps') || '[]'); l.push(s); sessionStorage.setItem('__fake_steps', JSON.stringify(l)); };
+    export async function deleteUser(user){
+      const errors = cfg().deleteUserErrors || [], code = errors.shift(); persistCfg(c => { c.deleteUserErrors = errors; }); step('deleteUser ' + (code || 'ok'));
+      if(code && code !== 'lost') throw authError(code);
+      window.__FAKE_FB.accounts = accounts().filter(x => x.uid !== user.uid); persistCfg(c => { c.accounts = accounts(); });
+      if(code === 'lost'){ user.reload = async () => { throw authError('auth/user-token-expired'); }; throw authError('auth/network-request-failed'); }
+      auth.currentUser = null; window.__FAKE_FB.user = null; persistCfg(c => { c.user = null; }); notify();
+    }
   `,
   'firebase-firestore.js': `
     const cfg = () => window.__FAKE_FB || {};
@@ -170,8 +179,11 @@ const STUBS = {
     export async function deleteDoc(ref){ writes().push({ path: ref.path, deleted: true }); delete store()[ref.path]; persist(); }
     export function writeBatch(){
       const ops = [];
-      return { update(ref, data){ ops.push([ref, data]); }, set(ref, data, o){ ops.push([ref, data, o]); },
-        async commit(){ for(const [ref, data] of ops){ writes().push({ path: ref.path, data: clone(data), merge: true, batch: true }); store()[ref.path] = Object.assign({}, store()[ref.path] || {}, clone(data)); } persist(); } };
+      return { update(ref, data){ ops.push([ref, data]); }, set(ref, data, o){ ops.push([ref, data, o]); }, delete(ref){ ops.push([ref]); },
+        // __FAKE_FB.failCommits: { n: code } fails the nth batch of the page. All or nothing, like Firestore.
+        async commit(){ const n = window.__FAKE_FB_COMMITS = (window.__FAKE_FB_COMMITS || 0) + 1, code = (cfg().failCommits || {})[n];
+          if(code) throw Object.assign(new Error(code), { code });
+          for(const [ref, data] of ops){ if(!data){ writes().push({ path: ref.path, deleted: true }); delete store()[ref.path]; continue; } writes().push({ path: ref.path, data: clone(data), merge: true, batch: true }); store()[ref.path] = Object.assign({}, store()[ref.path] || {}, clone(data)); } persist(); } };
     }
   `,
 };

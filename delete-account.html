@@ -35,6 +35,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 
   .delete-card{ background: var(--bg-panel); border-radius:18px; padding: 24px 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.35); }
   .warning-text{ margin-bottom: 20px; }
+  .form-field{
+    display:block; width:100%; box-sizing:border-box; margin-bottom:10px;
+    padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(245,239,224,0.15);
+    background: rgba(245,239,224,0.06); color: var(--ink); font-size: 0.95rem;
+  }
   .form-message{ font-size: 0.85rem; margin-bottom: 14px; min-height: 1.1em; }
   .form-message.is-error{ color: #D9705F; }
 
@@ -69,8 +74,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import { getAuth, onAuthStateChanged, deleteUser } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-  import { getFirestore, doc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  import { getAuth, onAuthStateChanged, deleteUser, reauthenticateWithCredential, EmailAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { getFirestore, doc, getDocFromServer, collection, query, where, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -86,11 +91,126 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   const contentEl = document.getElementById('delete-content');
 
+  // Deleting an account, in an order that can stop anywhere and be run again:
+  //  1. Firebase checks the password. Nothing is touched before that; it also
+  //     makes the sign-in recent, which step 4 needs.
+  //  2. Leaderboard entries are hidden. (If the deletion goes no further, the
+  //     game page's daily check shows them again.)
+  //  3. Everything private goes in one all-or-nothing write: saved progress,
+  //     stats, recovery email and the username record.
+  //  4. The sign-in itself. If Firebase refuses, the stats, recovery email and
+  //     username record are put back, so the account works as before.
+  // Firestore and the sign-in can't be removed together, so from step 3 until
+  // the end this device keeps a note (PENDING_KEY), and the home and game pages
+  // bring the player back here to finish.
+  //
+  // Scores and hidden entries stay, private to the deleted account's ID: the
+  // rules let nobody remove one, or a player could erase a result and play the
+  // same puzzle again for a better one.
+  const PENDING_KEY = 'letterladder:deletionPending';
+  const LAUNCH_DAY = '2026-07-27'; // game.html LAUNCH_DATE_KEY
+  const GONE = ['auth/user-token-expired', 'auth/user-not-found', 'auth/invalid-user-token'];
+  const BATCH = 450; // Firestore takes at most 500 writes at once
+
+  // Firestore holds writes back while offline instead of failing them.
+  const inTime = promise => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('timed out'), { code: 'timeout' })), 20000))]);
+
+  // Saved progress is one record per puzzle day and can't be listed, so every
+  // day there has been a puzzle is named. Removing one that isn't there is fine.
+  function puzzleDays(){
+    const days = [], end = Date.now() + 86400000;
+    for(let t = Date.parse(LAUNCH_DAY); t <= end; t += 86400000) days.push(new Date(t).toISOString().slice(0, 10));
+    return days;
+  }
+
+  async function deleteEverything(user, password){
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+
+    const entries = await getDocs(query(collection(db, 'leaderboardEntries'), where('uid', '==', user.uid)));
+    if(entries.metadata && entries.metadata.fromCache) throw Object.assign(new Error('offline'), { code: 'timeout' });
+    const shown = entries.docs.filter(d => d.data().visible !== false);
+    for(let i = 0; i < shown.length; i += BATCH){
+      const batch = writeBatch(db);
+      shown.slice(i, i + BATCH).forEach(d => batch.update(d.ref, { visible: false }));
+      await inTime(batch.commit());
+    }
+
+    const core = ['playerStats', 'playerRecovery', 'players'].map(name => doc(db, name, user.uid));
+    const saved = await Promise.all(core.map(ref => getDocFromServer(ref)));
+    const player = saved[2].exists() ? saved[2].data() : null;
+    localStorage.setItem(PENDING_KEY, user.uid);
+    const refs = [...puzzleDays().map(day => doc(db, 'dailyProgress', `${user.uid}_${day}`)), ...core];
+    for(let i = 0; i < refs.length; i += BATCH){ // the core records are in the last one
+      const batch = writeBatch(db);
+      refs.slice(i, i + BATCH).forEach(ref => batch.delete(ref));
+      await inTime(batch.commit());
+    }
+
+    try{ await removeSignIn(user); }
+    catch(e){
+      if(e.code !== 'auth/network-request-failed' && player){
+        const batch = writeBatch(db);
+        saved.forEach((snap, i) => { if(snap.exists()) batch.set(core[i], snap.data()); });
+        await inTime(batch.commit());
+        localStorage.removeItem(PENDING_KEY); // whole again
+      }
+      throw e;
+    }
+    // Never left signed in here as an account that is gone: the game would write to it.
+    if(auth.currentUser) await signOut(auth);
+    clearDevice(user.uid, player && player.username);
+  }
+
+  // Resolves once the sign-in is gone, including when an earlier try had already
+  // removed it and only the answer got lost.
+  async function removeSignIn(user){
+    for(let attempt = 1; ; attempt++){
+      try{ return await deleteUser(user); }
+      catch(e){
+        if(GONE.includes(e && e.code)) return;
+        const problem = await user.reload().then(() => null, r => r);
+        if(problem && GONE.includes(problem.code)) return;
+        if(!e || e.code !== 'auth/network-request-failed' || attempt === 3) throw e || new Error('unknown');
+        await new Promise(r => setTimeout(r, 1000 * attempt));
+      }
+    }
+  }
+
+  function clearDevice(uid, username){
+    const names = [username, localStorage.getItem('letterladder:accountUsername')].filter(Boolean);
+    for(const key of Object.keys(localStorage)) if(names.some(n => key.startsWith(`letterladder:${n}:`))) localStorage.removeItem(key);
+    let claim = null;
+    try{ claim = JSON.parse(localStorage.getItem('letterladder:guestClaim')); }catch(e){}
+    if(claim && claim.account === uid) for(const key of ['letterladder:guestClaim', 'letterladder:pendingGuestBackfill']) localStorage.removeItem(key);
+    for(const key of [`letterladder:leaderboardVisible:${uid}`, `letterladder:leaderboardRepairChecked:${uid}`,
+      'letterladder:accountUsername', 'letterladder:activeTier', 'letterladder:lastViewedDateKey', PENDING_KEY]) localStorage.removeItem(key);
+    sessionStorage.removeItem('letterladder:signupNotice');
+  }
+
+  // The username record goes together with everything else private, so while it
+  // is there the account still works and there is nothing to finish.
+  async function isUnfinished(user){
+    if(localStorage.getItem(PENDING_KEY) !== user.uid) return false;
+    const whole = await getDocFromServer(doc(db, 'players', user.uid)).then(snap => snap.exists(), () => false);
+    if(whole) localStorage.removeItem(PENDING_KEY);
+    return !whole;
+  }
+
+  function messageFor(error, uid){
+    const code = error && error.code;
+    if(code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/missing-password') return 'Incorrect password. Nothing was deleted.';
+    if(code === 'auth/too-many-requests') return 'Too many attempts - please wait a moment and try again.';
+    if(localStorage.getItem(PENDING_KEY) === uid) return "We couldn't finish deleting your account. Check your connection and try again.";
+    return 'Something went wrong and your account was not deleted. Please try again.';
+  }
+
+  let busy = false;
+  window.addEventListener('beforeunload', e => { if(busy) e.preventDefault(); });
+
   function renderInitial(user){
     contentEl.innerHTML = `
       <div class="delete-card">
         <div class="warning-text">Permanently delete your account and associated account data? This action cannot be undone.</div>
-        <div class="form-message" id="delete-message"></div>
         <button type="button" class="btn-danger" id="delete-account-btn">Delete account</button>
       </div>
     `;
@@ -98,44 +218,63 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   }
 
   function renderConfirm(user){
+    const unfinished = localStorage.getItem(PENDING_KEY) === user.uid;
     contentEl.innerHTML = `
-      <div class="delete-card">
-        <div class="warning-text">Are you sure? This will permanently delete your account and associated data.</div>
+      <form class="delete-card" id="delete-form">
+        <div class="warning-text">${unfinished
+          ? "Your account is only partly deleted. Enter your password to finish."
+          : 'Are you sure? This will permanently delete your account and associated data. Enter your password to confirm.'}</div>
+        <input type="password" class="form-field" id="delete-password" placeholder="Password" aria-label="Password" autocomplete="current-password">
+        <div class="form-message" id="delete-message" role="alert"></div>
         <div class="confirm-actions">
-          <button type="button" class="btn-danger" id="confirm-yes-btn">Yes</button>
-          <button type="button" class="btn-ghost" id="confirm-no-btn">No</button>
+          <button type="submit" class="btn-danger" id="confirm-yes-btn">${unfinished ? 'Finish' : 'Yes'}</button>
+          <button type="button" class="btn-ghost" id="confirm-no-btn">${unfinished ? 'Log out' : 'No'}</button>
         </div>
-      </div>
+      </form>
     `;
-    document.getElementById('confirm-no-btn').addEventListener('click', () => renderInitial(user));
-    document.getElementById('confirm-yes-btn').addEventListener('click', async () => {
-      const yesBtn = document.getElementById('confirm-yes-btn');
-      yesBtn.disabled = true;
+    const yesBtn = document.getElementById('confirm-yes-btn'), noBtn = document.getElementById('confirm-no-btn');
+    const field = document.getElementById('delete-password'), messageEl = document.getElementById('delete-message');
+    noBtn.addEventListener('click', async () => {
+      if(!unfinished) return renderInitial(user);
+      localStorage.removeItem('letterladder:accountUsername'); // first: a chosen log out (see index.html)
+      await signOut(auth);
+      window.location.href = 'index.html';
+    });
+    field.focus();
+    document.getElementById('delete-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if(busy) return;
+      messageEl.className = 'form-message'; messageEl.textContent = '';
+      const fail = text => { messageEl.classList.add('is-error'); messageEl.textContent = text; };
+      if(!field.value){ fail('Enter your password.'); field.focus(); return; }
+      busy = true;
+      for(const el of [yesBtn, noBtn, field]) el.disabled = true;
+      yesBtn.textContent = 'Deleting…';
       try{
-        // Removes the account's profile data (username, email, join date)
-        // and the actual Firebase account itself. Past leaderboard scores
-        // are historical game records rather than account data, so they
-        // intentionally aren't touched here.
-        await deleteDoc(doc(db, 'players', user.uid));
-        await deleteUser(user);
-        localStorage.removeItem('letterladder:accountUsername');
+        await deleteEverything(user, field.value);
+        busy = false;
         window.location.href = 'game.html';
       }catch(err){
-        renderInitial(user);
-        document.getElementById('delete-message').classList.add('is-error');
-        document.getElementById('delete-message').textContent = err && err.code === 'auth/requires-recent-login'
-          ? 'For security, please log out and back in, then try again right after logging in.'
-          : 'Something went wrong. Please try again.';
+        busy = false;
+        console.error('Account deletion stopped:', err && err.code, err && err.message);
+        // Lets the game page's daily check show the entries again straight away.
+        localStorage.removeItem(`letterladder:leaderboardRepairChecked:${user.uid}`);
+        // (After a time-out the write may still go through, so the note stays for now.)
+        if(!err || err.code !== 'timeout') await isUnfinished(user);
+        renderConfirm(user);
+        const el = document.getElementById('delete-message');
+        el.classList.add('is-error'); el.textContent = messageFor(err, user.uid);
       }
     });
   }
 
-  onAuthStateChanged(auth, (user) => {
+  onAuthStateChanged(auth, async (user) => {
+    if(busy) return; // the deletion itself signs the player out
     if(!user || user.isAnonymous){
       contentEl.innerHTML = `<div class="empty-state">You're not signed into an account.</div>`;
       return;
     }
-    renderInitial(user);
+    if(await isUnfinished(user)) renderConfirm(user); else renderInitial(user);
   });
 </script>
 </body>

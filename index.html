@@ -898,6 +898,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   // ── auth state ─────────────────────────────────────────────────────────────
   onAuthStateChanged(auth, (user)=>{
+    // A deletion that was cut short is finished first (see delete-account.html).
+    if(user && localStorage.getItem('letterladder:deletionPending') === user.uid){ window.location.replace('delete-account.html'); return; }
     window.LetterLadderHowTo?.authChanged(user);
     // Signed out without choosing to: Firebase ends every session when an email
     // is confirmed or a password is reset. Ask for the login rather than let the
