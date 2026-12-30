@@ -816,6 +816,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       // Firebase no longer holds their username-only address.
       if(await findPlayerByUsername(username)) throw { code: 'auth/email-already-in-use' };
       const registeredEmail = usernameToSyntheticEmail(username);
+      await keepGuest();
       const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
       // The player's chosen username, plus a lowercased copy for
       // case-insensitive lookups. authEmail is the address login needs before
@@ -847,6 +848,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   // the reload that follows, so the guest page never turns into the account's
   // halfway (which used to make login lose the guest's game).
   let identityCheck = null;
+  // A guest's session is set aside before it is replaced (see guest-entry.js).
+  const guestEntry = () => import('./guest-entry.js?v=1');
+  const keepGuest = () => auth.currentUser && auth.currentUser.isAnonymous
+    ? guestEntry().then(m => m.keepGuest(app, auth.currentUser)).catch(e => console.error('[leaderboard] guest session not kept:', e)) : null;
   function holdAccountLoading(){
     let checked;
     const check = identityCheck = new Promise(resolve => { checked = resolve; });
@@ -856,6 +861,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     const release = holdAccountLoading();
     let loggedIn = false;
     try{
+      await keepGuest();
       // Handles every account record format, password resets and email
       // changes (see email-crypto.js).
       const r = await signInPlayer({ typed: username, password, findPlayerByUsername, usernameToSyntheticEmail,
@@ -1029,6 +1035,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     onAuthReady: (callback) => onAuthStateChanged(auth, user => identityCheck ? identityCheck.then(() => callback(user)) : callback(user)),
     db, doc, setDoc, getDoc, getDocFromServer, deleteDoc, collection, query, where, orderBy, limit, getDocs,
     ensurePlayerDoc, leaderboardVisibilityFor, repairHiddenEntries,
+    hideGuestEntries: (day, times) => guestEntry().then(m => m.hideGuestEntries(app, day, times)),
   };
   onAuthStateChanged(auth, user => window.LetterLadderHowTo?.authChanged(user));
 </script>
@@ -1998,6 +2005,8 @@ async function transferGuestDaily(day){
     for(const tier of toSubmit){
       if(await submitCurrentScore(tier, scope, true, day) === false) throw new Error(`${tier} result not saved`);
     }
+    // The account has it now: take the guest's own entry for the same solve off the board.
+    if(toSubmit.length) await auth.hideGuestEntries(day, Object.fromEntries(toSubmit.map(tier => [tier, Number(localStorage.getItem(key(tier, 'timerElapsedMs')))])));
     for(const tier of moved) for(const k of Object.keys(guestSaves(tier))) localStorage.removeItem(key(tier, k, 'guest'));
     done();
   };

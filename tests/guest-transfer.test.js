@@ -37,7 +37,8 @@ const state = (p, name = 'Pat', day = T) => p.evaluate(([name, day]) => {
   return { words: ['easy', 'medium', 'hard'].map(t => localStorage[`letterladder:${name}:${day}:${t}`] || null),
     cloudWords: dp ? ['easy', 'medium', 'hard'].map(t => dp.snapshot[`letterladder:${name}:${day}:${t}`] || null) : null,
     stats: ['easy', 'medium', 'total'].map(t => s[t] ? [s[t].played, s[t].solved, s[t].currentStreak, s[t].lastSolvedDate].join(' ') : null),
-    scores: own('scores'), board: own('leaderboardEntries'), pending: localStorage.getItem('letterladder:pendingGuestBackfill') };
+    scores: own('scores'), board: own('leaderboardEntries'), pending: localStorage.getItem('letterladder:pendingGuestBackfill'),
+    listed: Object.values(docs).filter(d => d.timeMs && d.visible && d.date === day).map(d => `${d.displayName} ${d.tier}`).sort() };
 }, [name, day]);
 const KEPT = ['50 50 5 2026-12-28', '40 40 4 2026-12-28', '120 120 3 2026-12-28'];
 const WON = ['51 51 6 2026-12-29', '40 40 4 2026-12-28', '121 121 3 2026-12-28'];
@@ -58,6 +59,7 @@ const cases = [
     assertEqual([s.words, s.cloudWords], [[DONE, '{"4":"flaw"}', null], [DONE, '{"4":"flaw"}', null]], 'words here and in the cloud');
     assertEqual(s.stats, mode === 'login' ? WON : [`1 1 1 ${T}`, '0 0 0 ', '1 1 0 '], 'stats and streak');
     assertEqual([s.scores, s.board, s.pending], [[`${T}_easy`], [`${T}_easy`], null], 'one result, nothing left pending');
+    assertEqual(s.listed, [`${name} easy`], 'listed once on the leaderboard, as the player');
     const uid = await p.evaluate(() => window.LetterLadderAuth.getCurrentUser().uid);
     assertEqual(await boardTime(p, `${uid}_${T}_easy`), Number(ms), 'the time that was played');
     assertEqual(await p.evaluate(() => [isTierComplete('easy'), wasSolvedToday('easy'), !!document.querySelector('.sm-scrim')]), [true, true, false], 'shows as solved, no second celebration');
@@ -68,7 +70,7 @@ const cases = [
     for(const t of ['easy', 'medium', 'hard']) await play(p, await p.evaluate(t => HINTS_SCHEDULE[dateKey][t].solution.slice(1, -1), t), t);
     await p.evaluate(() => document.querySelector('.sm-scrim')?.remove());
     await p.goto(base + '/index.html'); await p.waitForTimeout(400); await signIn(p); await open(p, base + '/game.html?play=today'); await p.waitForTimeout(800);
-    const s = await state(p); assertEqual([s.stats[2], s.board.length], [`123 123 4 ${T}`, 3], 'total stats, entries'); await ctx.close();
+    const s = await state(p); assertEqual([s.stats[2], s.board.length], [`123 123 4 ${T}`, 3], 'total stats, entries'); assertEqual(s.listed, ['Pat easy', 'Pat hard', 'Pat medium'], 'listed once each'); await ctx.close();
   }],
   ['an account game in progress is kept, on a new device too', async ({ browser, base }) => {
     for(const from of ['game', 'home']){
@@ -77,7 +79,7 @@ const cases = [
       await play(p, WORDS.easy); if(from === 'home'){ await p.goto(base + '/index.html'); await p.waitForTimeout(700); }
       await signIn(p); if(from === 'home') await open(p, base + '/game.html?play=today'); await p.waitForTimeout(2600);
       const s = await state(p);
-      assertEqual([s.words[0], s.cloudWords[0], s.stats, s.scores, s.board, s.pending], ['{"3":"she"}', '{"3":"she"}', KEPT, [], [], null], from); await ctx.close();
+      assertEqual([s.words[0], s.cloudWords[0], s.stats, s.scores, s.board, s.pending, s.listed], ['{"3":"she"}', '{"3":"she"}', KEPT, [], [], null, ['Guest easy']], from); // not moved: stays the guest's await ctx.close();
     }
   }],
   ['leaving before the account has loaded never uploads a blank game over the saved one', async ({ browser, base }) => {
@@ -175,6 +177,30 @@ const cases = [
     await open(p, base + '/game.html'); await signIn(p); await p.waitForTimeout(500); const s = await state(p);
     assertEqual([s.stats, s.board], [['51 50 0 2026-12-28', `41 41 5 ${T}`, '122 121 3 2026-12-28'], [`${T}_medium`]], 'stats, entries');
     assertEqual(await p.evaluate(T => { const e = JSON.parse(sessionStorage.getItem('__fake_fb')).docs[`leaderboardEntries/pat_${T}_medium`]; return [e.timeMs, e.hintsUsed, e.date, e.uid, e.displayName, e.isGuest]; }, T), [200000, 1, T, 'pat', 'Pat', false], 'result'); await ctx.close();
+  }],
+  ['only the entry for the solve that moved is hidden, and a failed attempt is made up for later', async ({ browser, base }) => {
+    const other = (id, o) => ({ [`leaderboardEntries/${id}`]: { date: T, tier: 'easy', displayName: 'Guest', timeMs: 4000, hintsUsed: 0, visible: true, uid: 'anon1', isGuest: true, createdAt: 1, ...o } });
+    const docs = { ...other(`anon1_${T}_easy`), ...other('anon1_2026-12-28_easy', { date: '2026-12-28' }), ...other(`anon1_${T}_medium`, { tier: 'medium', timeMs: 7000 }), ...other(`zed_${T}_easy`, { uid: 'zed', displayName: 'Zed' }) };
+    const g = `letterladder:guest:${T}:easy`;
+    const { ctx, page: p } = await mk(browser, { fake: { ...fake(docs), user: { uid: 'anon1', isAnonymous: true } }, localStorage: { [g]: DONE, [g + ':solvedCounted']: '1', [g + ':timerElapsedMs']: '4000' } });
+    await p.route('**/guest-entry.js*', r => p.url().includes('index.html') || p.allow ? r.fallback() : r.abort());
+    await p.goto(base + '/index.html'); await p.waitForTimeout(500); await signIn(p);
+    const seen = () => p.evaluate(() => Object.entries(JSON.parse(sessionStorage.getItem('__fake_fb')).docs).filter(([k, v]) => k.startsWith('leaderboardEntries/') && v.visible).map(([k]) => k.slice(19)).sort());
+    await open(p, base + '/game.html?play=today'); await p.waitForTimeout(600);
+    assertEqual([(await state(p)).pending, (await seen()).length], [T, 5], 'could not hide it yet: still noted');
+    p.allow = true; await open(p, base + '/game.html?play=today'); await p.waitForTimeout(700);
+    assertEqual(await seen(), ['anon1_2026-12-28_easy', `anon1_${T}_medium`, `pat_${T}_easy`, `zed_${T}_easy`], 'only that one'); const s = await state(p);
+    assertEqual([s.stats, s.pending, await p.evaluate(() => JSON.parse(sessionStorage.getItem('__fake_fb')).guest || null)], [WON, null, null], 'counted once, guest session let go'); await ctx.close();
+  }],
+  ['signed in at home: survives closing the browser, and logging out first does not delete it', async ({ browser, base }) => {
+    const { ctx, page: p } = await mk(browser); await open(p, base + '/game.html'); await play(p, WORDS.easy); await p.goto(base + '/index.html'); await p.waitForTimeout(400); await signIn(p);
+    const disk = await ctx.storageState(), cloud = await p.evaluate(() => JSON.parse(sessionStorage.getItem('__fake_fb')));
+    const again = await mk(browser, { fake: cloud, localStorage: Object.fromEntries(disk.origins.flatMap(o => o.localStorage).map(x => [x.name, x.value])) });
+    await open(again.page, base + '/game.html?play=today'); await again.page.waitForTimeout(700); let s = await state(again.page);
+    assertEqual([s.words[0], s.stats, s.listed, s.pending], [DONE, WON, ['Pat easy'], null], 'a new browser session finishes it'); await again.ctx.close();
+    await p.click('#account-icon-btn'); await Promise.all([p.waitForNavigation(), p.click('#logout-btn')]); await p.waitForTimeout(500);
+    await signIn(p); await open(p, base + '/game.html?play=today'); await p.waitForTimeout(700); s = await state(p);
+    assertEqual([s.words[0], s.stats, s.scores], [DONE, WON, [`${T}_easy`]], 'after logging out and in again'); await ctx.close();
   }],
   ['a wrong password changes nothing and the guest plays on', async ({ browser, base }) => {
     const { ctx, page: p } = await mk(browser); await open(p, base + '/game.html'); await play(p, ['her']); await p.click('#account-icon-btn'); await p.click('#account-login-link');

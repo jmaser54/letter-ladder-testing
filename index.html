@@ -549,9 +549,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           localStorage.removeItem('letterladder:lastViewedDateKey');
           const guestPrefix = 'letterladder:guest:';
           const toRemove = [];
+          // A guest game not brought over to the account yet is the only copy: it
+          // stays on this device, for the next sign-in.
+          const waiting = localStorage.getItem('letterladder:pendingGuestBackfill');
+          localStorage.removeItem('letterladder:pendingGuestBackfill');
           for(let i = 0; i < localStorage.length; i++){
             const k = localStorage.key(i);
-            if(k && k.startsWith(guestPrefix)) toRemove.push(k);
+            if(k && k.startsWith(guestPrefix) && !(waiting && k.startsWith(`${guestPrefix}${waiting}:`))) toRemove.push(k);
           }
           toRemove.forEach(k => localStorage.removeItem(k));
           window.location.reload();
@@ -656,6 +660,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
 
         const db = getFirestore(app);
+        // A guest's session is set aside before it is replaced (see guest-entry.js).
+        const keepGuest = () => auth.currentUser && auth.currentUser.isAnonymous
+          ? import('./guest-entry.js?v=1').then(m => m.keepGuest(app, auth.currentUser)).catch(e => console.error('[leaderboard] guest session not kept:', e)) : null;
 
         function normalizeUsername(u){ return u.toLowerCase().trim(); }
         function usernameToSyntheticEmail(u){ return `${normalizeUsername(u)}@letterladder.user`; }
@@ -669,6 +676,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         }
 
         if(isLogin){
+          await keepGuest();
           const r = await signInPlayer({ typed: username, password, findPlayerByUsername, usernameToSyntheticEmail,
             readPlayer: uid => getDoc(doc(db, 'players', uid)).then(s => s.exists() ? s.data() : null),
             readRecovery: uid => getDoc(doc(db, 'playerRecovery', uid)).then(s => s.exists() ? s.data() : null),
@@ -723,6 +731,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           if(trimmedEmail && !looksLikeEmail(trimmedEmail)){ errorEl.textContent = 'Please enter a valid email address, or leave it blank.'; return; }
           // Always the username-only address: an email is attached once confirmed.
           const registeredEmail = usernameToSyntheticEmail(username);
+          await keepGuest();
           const cred = await createUserWithEmailAndPassword(auth, registeredEmail, password);
           await setDoc(doc(db, 'players', cred.user.uid), {
             username: username.trim(),

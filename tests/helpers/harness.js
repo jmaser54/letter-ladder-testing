@@ -32,12 +32,15 @@ function startServer(){
 // real rules, an existing leaderboardEntries doc can't be replaced by a
 // full setDoc (only its fields updated).
 const STUBS = {
-  'firebase-app.js': `export const initializeApp = () => ({});`,
+  'firebase-app.js': `export const initializeApp = (options, name) => ({ options, name });`,
   'firebase-auth.js': `
     const cfg = () => window.__FAKE_FB || {};
     const auth = { currentUser: null };
     const mkUser = u => u ? Object.assign({ email: null, metadata: { creationTime: 'Mon, 08 Sep 2026 05:22:20 GMT' }, reload: async () => {} }, u) : null;
-    export const getAuth = () => auth;
+    // A second app instance (guest-entry.js) has its own signed-in user, kept as c.guest.
+    let guestAuth = null;
+    export const getAuth = app => !(app && app.name) ? auth : (guestAuth = guestAuth || { guest: true, currentUser: mkUser((JSON.parse(sessionStorage.getItem('__fake_fb') || '{}')).guest), authStateReady: async () => {} });
+    export async function updateCurrentUser(a, user){ a.currentUser = mkUser({ uid: user.uid, isAnonymous: user.isAnonymous }); persistCfg(c => { c.guest = { uid: user.uid, isAnonymous: user.isAnonymous }; }); }
     // Like Firebase: listeners get the initial state once auth has loaded,
     // and again whenever the signed-in user changes (e.g. anonymous sign-in).
     const listeners = [];
@@ -58,8 +61,9 @@ const STUBS = {
     const accounts = () => (window.__FAKE_FB.accounts = window.__FAKE_FB.accounts || []);
     const setUser = u => { auth.currentUser = mkUser(u); window.__FAKE_FB.user = u; persistCfg(c => { c.user = u; c.accounts = accounts(); }); setTimeout(notify, 0); return { user: auth.currentUser }; };
     const authError = code => Object.assign(new Error(code), { code });
-    export async function signOut(){ auth.currentUser = null; window.__FAKE_FB.user = null; persistCfg(c => { c.user = null; }); notify(); }
-    export async function signInAnonymously(){ auth.currentUser = mkUser({ uid: 'anon1', isAnonymous: true }); setTimeout(notify, 0); return { user: auth.currentUser }; }
+    export async function signOut(a){ if(a && a.guest){ a.currentUser = null; persistCfg(c => { delete c.guest; }); return; } auth.currentUser = null; window.__FAKE_FB.user = null; persistCfg(c => { c.user = null; }); notify(); }
+    // Like Firebase: a guest stays the same guest, across pages too.
+    export async function signInAnonymously(){ return auth.currentUser && auth.currentUser.isAnonymous ? { user: auth.currentUser } : setUser({ uid: 'anon1', isAnonymous: true }); }
     export async function signInWithEmailAndPassword(a, email, password){
       const acct = accounts().find(x => x.email === String(email).trim().toLowerCase());
       if(!acct || acct.password !== password) throw authError('auth/invalid-credential');
@@ -101,15 +105,15 @@ const STUBS = {
     const persist = () => { try{ const c = JSON.parse(sessionStorage.getItem('__fake_fb') || '{}'); c.docs = store(); sessionStorage.setItem('__fake_fb', JSON.stringify(c)); }catch(e){} };
     const wait = () => new Promise(r => setTimeout(r, cfg().readDelayMs || 0));
     const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
-    export const getFirestore = () => ({});
-    export const doc = (db, col, id) => ({ path: col + '/' + id });
-    export const collection = (db, col) => ({ col });
+    export const getFirestore = app => ({ guest: !!(app && app.name) });
+    export const doc = (db, col, id) => ({ path: col + '/' + id, guest: !!(db && db.guest) });
+    export const collection = (db, col) => ({ col, guest: !!(db && db.guest) });
     // Queries run against the stored docs of that collection: '==' filters,
     // orderBy and limit are honoured (enough for the pages under test).
     export const where = (field, op, value) => ({ where: { field, op, value } });
     export const orderBy = (field, dir) => ({ orderBy: { field, dir: dir || 'asc' } });
     export const limit = (n) => ({ limit: n });
-    export const query = (c, ...constraints) => ({ col: c.col, constraints });
+    export const query = (c, ...constraints) => ({ col: c.col, guest: c.guest, constraints });
     // Every read is logged (window.__FAKE_FB_READS) so tests can check which
     // documents a flow looked at.
     const reads = () => (window.__FAKE_FB_READS = window.__FAKE_FB_READS || []);
@@ -140,7 +144,7 @@ const STUBS = {
       for(const c of cs) if(c.where && c.where.op === '==') rows = rows.filter(r => r.data[c.where.field] === c.where.value);
       for(const c of cs) if(c.orderBy) rows.sort((a, b) => (a.data[c.orderBy.field] > b.data[c.orderBy.field] ? 1 : -1) * (c.orderBy.dir === 'desc' ? -1 : 1));
       for(const c of cs) if(c.limit) rows = rows.slice(0, c.limit);
-      const docs = rows.map(r => ({ id: r.id, data: () => r.data, ref: { path: q.col + '/' + r.id } }));
+      const docs = rows.map(r => ({ id: r.id, data: () => r.data, ref: { path: q.col + '/' + r.id, guest: q.guest } }));
       return { empty: docs.length === 0, docs, size: docs.length, forEach(fn){ docs.forEach(fn); } };
     }
     export const deleteField = () => ({ __fakeDeleteField: true });
@@ -148,6 +152,11 @@ const STUBS = {
     export async function setDoc(ref, data, opts){
       if(ref.path.startsWith('leaderboardEntries/') && store()[ref.path] !== undefined && !(opts && opts.merge)){
         throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+      }
+      // As in firestore.rules: only the user who filed an entry may change it.
+      if(ref.path.startsWith('leaderboardEntries/') && store()[ref.path] !== undefined){
+        const c = JSON.parse(sessionStorage.getItem('__fake_fb') || '{}'), me = ref.guest ? c.guest : c.user;
+        if(!me || me.uid !== store()[ref.path].uid) throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
       }
       writes().push({ path: ref.path, data: clone(data), merge: !!(opts && opts.merge), at: Date.now() });
       store()[ref.path] = applyDeletes((opts && opts.merge) ? Object.assign({}, store()[ref.path] || {}, clone(data)) : clone(data));
