@@ -42,6 +42,34 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .tier-row{ margin-bottom: 14px; }
   .tier-row:last-child{ margin-bottom: 0; }
   .tier-label{ font-size:0.83rem; text-transform:uppercase; letter-spacing:0.1em; color: var(--amber); font-weight:700; margin-bottom:6px; }
+  /* The heading opens that day's puzzle. Its tap area and highlight (::after)
+     reach into the gaps around it without taking up any space of their own. */
+  .tier-play{
+    position:relative; z-index:0; display:block; color:inherit; text-decoration:none; outline:none;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: color 0.15s ease;
+  }
+  .tier-play::before{
+    content:''; display:inline-block; width:0.62em; height:0.74em; margin-right:0.6em;
+    background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+  .tier-play::after{
+    content:''; position:absolute; z-index:-1; inset:-12px -10px -6px; border-radius:10px;
+    transition: background-color 0.15s ease;
+  }
+  /* Narrowest phones: the triangle sits in the card's side margin, so long
+     headings wrap no sooner than before. */
+  @media (max-width: 359px){
+    .tier-play::before{ position:absolute; left:-14px; top:0.23em; margin:0; }
+    .tier-play::after{ left:-18px; }
+  }
+  @media (hover: hover){
+    .tier-play:hover{ color:#F5B958; }
+    .tier-play:hover::after{ background: rgba(232,163,61,0.10); }
+  }
+  .tier-play:focus-visible{ color:#F5B958; }
+  .tier-play:focus-visible::after{ background: rgba(232,163,61,0.10); outline:2px solid var(--amber); outline-offset:-2px; }
+  .tier-play:active{ color:#F5B958; }
+  .tier-play:active::after{ background: rgba(232,163,61,0.20); }
   .score-row{ display:flex; align-items:center; gap:10px; padding: 3px 0; font-size:1.06rem; }
   .score-rank{ font-family:'Fraunces',serif; font-weight:700; color: var(--amber); width: 1.2em; flex-shrink:0; }
   .score-name{ flex:1; font-weight:600; word-break: break-word; }
@@ -89,6 +117,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     const day = String(d.getDate()).padStart(2,'0');
     return `${y}-${m}-${day}`;
   }
+  // Today in US Eastern time, when puzzles change over (as in game.html).
+  const easternToday = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   function prettyDate(key){
     const [y,m,d] = key.split('-').map(Number);
     const dt = new Date(y, m-1, d);
@@ -174,9 +204,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             const day = (typeof PUZZLE_SCHEDULE !== 'undefined') ? PUZZLE_SCHEDULE[dateKey] : null;
             const puzzle = day && day[tier];
             const puzzleText = puzzle ? `&nbsp; (${escapeHtml(puzzle.start)} → ${escapeHtml(puzzle.final)})` : '';
+            // The heading opens exactly that date's puzzle and tier in the game's
+            // Past Puzzles mode, which only takes days before today.
+            const label = `${tierNames[tier]}${puzzleText}`;
+            const heading = puzzle && dateKey < easternToday
+              ? `<a class="tier-play" href="game.html?archive=${dateKey}&amp;tier=${tier}&amp;from=leaderboard" aria-label="${tierNames[tier]} (${escapeHtml(puzzle.start)} → ${escapeHtml(puzzle.final)}), play this puzzle from ${prettyDate(dateKey)}">${label}</a>`
+              : label;
             return `
               <div class="tier-row">
-                <div class="tier-label">${tierNames[tier]}${puzzleText}</div>
+                <div class="tier-label">${heading}</div>
                 ${rows}
               </div>
             `;
@@ -193,7 +229,12 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       // initial page load - long before this async content exists in
       // the DOM. It doesn't retry once a matching element does show up,
       // so this scroll has to be done manually here instead.
-      if(window.location.hash){
+      // Coming Back from a puzzle returns to where the heading was clicked
+      // (saved in this history entry); a refresh keeps the current position.
+      const reloaded = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+      if(!reloaded && history.state && history.state.replayScrollY !== undefined){
+        window.scrollTo(0, history.state.replayScrollY);
+      } else if(window.location.hash){
         const target = document.getElementById(window.location.hash.slice(1));
         if(target) target.scrollIntoView({ block: 'start' });
       }
@@ -202,6 +243,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       container.innerHTML = `<div class="empty-state">Couldn't load past leaderboards right now - try refreshing.</div>`;
     }
   }
+
+  document.getElementById('past-leaderboards-list').addEventListener('click', (e) => {
+    if(e.target.closest('.tier-play')) history.replaceState({ replayScrollY: window.scrollY }, '');
+  });
 
   loadPastLeaderboards();
 </script>

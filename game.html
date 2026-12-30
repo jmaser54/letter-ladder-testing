@@ -126,6 +126,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     letter-spacing: 0.03em; text-transform: uppercase; flex-shrink:0;
   }
 
+  /* Archive play opened from Past Leaderboards */
+  .replay-back{ align-self:flex-start; margin: 0 0 10px; padding: 4px 0; font-size:0.88rem; color: var(--ink-dim); text-decoration:none; touch-action: manipulation; flex-shrink:0; }
+  .replay-back:hover{ color: var(--amber); }
+  .leaderboard-replay #account-create-link, .leaderboard-replay #account-login-link{ display:none; }
   .tabs{
     display:flex; background: rgba(0,0,0,0.2); border-radius: 999px; padding: 4px; margin-bottom: 14px;
     flex-shrink:0;
@@ -1531,7 +1535,30 @@ const lastViewedDate = localStorage.getItem(LAST_VIEWED_DATE_KEY);
 // for today's puzzle: start the new day on Easy right here instead of
 // redirecting to the landing page.
 const explicitPlayToday = new URLSearchParams(window.location.search).get('play') === 'today';
-if(!isArchiveMode && explicitPlayToday && lastViewedDate !== dateKey){
+// Archive play opened from a Past Leaderboards heading:
+// ?archive=YYYY-MM-DD&tier=easy|medium|hard&from=leaderboard. The tab lives in
+// the address instead of storage, so today's saved tab and date stay as they are.
+const isLeaderboardReplay = isArchiveMode && (() => {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('from') === 'leaderboard' && TIERS.includes(params.get('tier'));
+})();
+if(isLeaderboardReplay){
+  activeTier = new URLSearchParams(window.location.search).get('tier');
+  // No signing in from here: that would carry the replay over as a daily result.
+  document.body.classList.add('leaderboard-replay');
+  const backLink = document.createElement('a');
+  backLink.className = 'replay-back';
+  backLink.href = `past-leaderboards.html#day-${dateKey}`;
+  backLink.textContent = '← Back to past leaderboards';
+  // Straight from the leaderboard: go Back, which also restores its scroll position.
+  backLink.addEventListener('click', (e) => {
+    if(e.metaKey || e.ctrlKey || e.shiftKey || history.length < 2) return;
+    if(document.referrer.split(/[?#]/)[0] !== new URL('past-leaderboards.html', window.location.href).href) return;
+    e.preventDefault();
+    history.back();
+  });
+  document.getElementById('tabs').before(backLink);
+} else if(!isArchiveMode && explicitPlayToday && lastViewedDate !== dateKey){
   localStorage.setItem(LAST_VIEWED_DATE_KEY, dateKey);
   activeTier = 'easy';
   localStorage.setItem('letterladder:activeTier', 'easy');
@@ -2712,7 +2739,7 @@ function specialDayLabelSuffix(key){
 function handleViewSolutionClick(){
   if(isArchiveMode){
     // Archive plays never affect stats/streaks, so there's nothing to warn about
-    window.location.href = `solutions.html?date=${dateKey}&tier=${activeTier}`;
+    window.location.href = `solutions.html?date=${dateKey}&tier=${activeTier}${isLeaderboardReplay ? '&from=leaderboard' : ''}`;
     return;
   }
   const alreadyFinishedToday = !!(localStorage.getItem(`letterladder:${accountScope}:${dateKey}:${activeTier}:solvedCounted`) || localStorage.getItem(`letterladder:${accountScope}:${dateKey}:${activeTier}:lossCounted`));
@@ -4559,7 +4586,8 @@ function switchToTier(newTier){
   const previousTier = activeTier;
   activeTier = newTier;
   if(previousTier !== activeTier){ pauseTimer(previousTier); cancelPendingShareModal(); }
-  localStorage.setItem('letterladder:activeTier', activeTier);
+  if(isLeaderboardReplay) history.replaceState(history.state, '', `?archive=${dateKey}&tier=${activeTier}&from=leaderboard`);
+  else localStorage.setItem('letterladder:activeTier', activeTier);
   activeLength = null;
   document.querySelectorAll('.confetti-piece').forEach(piece => piece.remove());
   render(!isTouchDevice);

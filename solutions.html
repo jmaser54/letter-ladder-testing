@@ -88,7 +88,9 @@ function todayKey(){
   return `${y}-${m}-${day}`;
 }
 if(requestedDate && requestedDate !== todayKey()){
-  document.querySelector('.back').href = `game.html?archive=${requestedDate}`;
+  document.querySelector('.back').href = `game.html?archive=${requestedDate}`
+    // Opened from a Past Leaderboards replay: go back to that same replay.
+    + (params.get('from') === 'leaderboard' && tierNames[requestedTier] ? `&tier=${requestedTier}&from=leaderboard` : '');
 }
 
 const day = requestedDate && HINTS_SCHEDULE ? HINTS_SCHEDULE[requestedDate] : null;
