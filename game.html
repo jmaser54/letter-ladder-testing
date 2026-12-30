@@ -1080,7 +1080,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 // The word list is only needed to check a submitted guess, so it is fetched
 // once the ladder is up instead of blocking the first paint. A guess
 // submitted before it arrives waits for it ("Checking word…").
-const DICTIONARY_SRC = 'data/words.js?v=8';
+const DICTIONARY_SRC = 'data/words.js?v=9';
 let dictionaryRequested = false;
 const dictionaryWaiters = [];
 function dictionaryReady(){ return typeof WORD_SET !== 'undefined'; }

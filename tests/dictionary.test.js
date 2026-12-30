@@ -14,13 +14,14 @@ const WORDS = data.WORD_SET;
 const PUZZLES = Object.entries(data.HINTS_SCHEDULE).flatMap(([date, tiers]) =>
   Object.entries(tiers).map(([tier, h]) => ({ id: `${date} ${tier}`, sched: data.PUZZLE_SCHEDULE[date][tier], solution: h.solution })));
 
-// Fingerprint of the approved word list (sorted, one word per line). Every
-// word accepted before the Wordnik change is in it. Update both values only
-// for a deliberate, reviewed change to the list.
-const APPROVED = { count: 197845, sha: '7d895e3c0de097b088cb4201a82dbeed8758d9a6e49cf7503d70285a93d2c25a' };
-// Excluded and held-back words, as shortened SHA-256 hashes so offensive
-// words aren't spelled out here.
-const REJECTED = new Set(require('./helpers/rejected-words.json'));
+// Fingerprint of the original list (sorted, one word per line), taken from
+// data/words.js at commit ae69eaa. The list must be exactly those words plus
+// ADDED. Change these only for a deliberate change to the list.
+const ORIGINAL = { count: 172823, fiveLetter: 8636, sha: 'b0386368273e0b10a3bbf6678fccc0516662b3eb619d3426617a9de4b2cf023c' };
+const ADDED = ['udon'];
+// The six slurs left out on purpose, as shortened SHA-256 hashes so they
+// aren't spelled out here.
+const EXCLUDED = new Set(['120f6e5b4ea3', '268651b3ece9', '517ae3f73216', '566f532d486c', '5b3ae48be122', 'c3de533e9b7f']);
 
 const letters = w => { const v = new Array(26).fill(0); for(const c of w) v[c.charCodeAt(0) - 97]++; return v; };
 const within = (a, b) => a.every((n, i) => n <= b[i]);
@@ -35,26 +36,25 @@ function hasSafeArrangement(word){
 }
 
 module.exports = run('Dictionary', [
-  ['the list is exactly the approved one, a-z only', async () => {
-    const all = [...WORDS];
-    assertEqual(all.length, APPROVED.count, 'word count');
-    assertEqual(all.filter(w => !/^[a-z]{2,28}$/.test(w)), [], 'malformed entries');
-    assertEqual(sha(all.sort().join('\n')), APPROVED.sha, 'fingerprint');
+  ['the list is exactly the original words plus "udon", with no duplicates', async () => {
+    const listed = raw('data/words.js').match(/new Set\("([\s\S]*?)"\.split\("/)[1].split('\\n');
+    assertEqual(listed.length, ORIGINAL.count + ADDED.length, 'entries in the file');
+    assertEqual(WORDS.size, listed.length, 'unique words');
+    assertEqual(listed.filter(w => !/^[a-z]{2,28}$/.test(w)), [], 'malformed entries');
+    assertEqual(ADDED.filter(w => !WORDS.has(w)), [], 'missing additions');
+    const rest = listed.filter(w => !ADDED.includes(w));
+    assertEqual(rest.filter(w => w.length === 5).length, ORIGINAL.fiveLetter, 'five-letter words');
+    assertEqual(sha(rest.sort().join('\n')), ORIGINAL.sha, 'fingerprint of the original words');
   }],
-  ['excluded and held-back words are not accepted', async () => {
-    assertEqual(REJECTED.size, 661, 'recorded words');
-    assertEqual([...WORDS].filter(w => REJECTED.has(sha(w).slice(0, 12))).length, 0, 'recorded words accepted');
-    assertEqual(WORDS.has('eew'), false, '"eew" (every arrangement of "ewe" would be a word)');
+  ['the six intentionally excluded words are not accepted', async () => {
+    assertEqual([...WORDS].filter(w => EXCLUDED.has(sha(w).slice(0, 12))).length, 0, 'excluded words accepted');
   }],
-  ['the MIT licence ships with the list; page versions and credit match', async () => {
-    const lic = raw('data/WORDNIK-LICENSE.txt');
-    for(const t of ['Copyright (c) 2020 Wordnik', 'Permission is hereby granted', 'WITHOUT WARRANTY OF ANY KIND', 'BE LIABLE FOR ANY CLAIM'])
-      assertEqual(lic.includes(t), true, `licence contains "${t}"`);
-    const version = f => raw(f).match(/data\/words\.js\?v=(\d+)/)[1];
-    assertEqual(version('game.html'), version('index.html'), 'same dictionary version on both pages');
-    const about = raw('about.html').replace(/<[^>]+>/g, '');
-    assertEqual(about.includes('Dictionary adapted from Wordnik.'), true, 'About credit');
-    assertEqual(/scrabble/i.test(about + raw('data/words.js').slice(0, 400)), false, 'no Scrabble claim');
+  ['both pages load the same dictionary version; the About credit is right', async () => {
+    const version = f => Number(raw(f).match(/data\/words\.js\?v=(\d+)/)[1]);
+    assertEqual(version('game.html'), version('index.html'), 'same version on both pages');
+    // 7 and 8 are in returning players' browser caches with other lists.
+    assertEqual(version('game.html') >= 9, true, 'version newer than any list already cached');
+    assertEqual(raw('about.html').includes('<p>Dictionary adapted from <a href="https://github.com/zeisler/scrabble" target="_blank" rel="noopener">zeisler/scrabble</a>.</p>'), true, 'About credit');
   }],
   ['every scheduled puzzle: intended solution matches, is accepted and climbs correctly', async () => {
     assertEqual(PUZZLES.length >= 492, true, 'puzzles checked');
@@ -71,8 +71,10 @@ module.exports = run('Dictionary', [
     const { ctx, page } = await newPage(browser, { fake: { user: null } });
     await page.goto(`${base}/game.html`);
     await page.waitForFunction(() => typeof WORD_SET !== 'undefined', null, { timeout: 20000 });
-    const has = await page.evaluate(() => ['ramen', 'begrave', 'udon', 'email', 'podcast', 'eew', 'pepsi', 'judg'].map(w => WORD_SET.has(w)));
-    assertEqual(has, [true, true, true, true, true, false, false, false], 'ramen begrave udon email podcast / eew pepsi judg');
+    const accepted = words => page.evaluate(ws => ws.filter(w => WORD_SET.has(w)), words);
+    const yes = ['ladder', 'begrave', 'elven', 'ramen', 'udon'];
+    assertEqual(await accepted(yes), yes, 'accepted');
+    assertEqual(await accepted(['reh', 'eew', 'email', 'whinger', 'zzq']), [], 'not accepted');
     await ctx.close();
   }],
 ]);
