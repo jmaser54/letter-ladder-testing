@@ -163,6 +163,7 @@ const STUBS = {
     export const deleteField = () => ({ __fakeDeleteField: true });
     const applyDeletes = o => { for(const k of Object.keys(o)) if(o[k] && o[k].__fakeDeleteField) delete o[k]; return o; };
     export async function setDoc(ref, data, opts){
+      if(cfg().failWritesTo && cfg().failWritesTo === ref.path) throw new Error('fake write failure for ' + ref.path);
       if(ref.path.startsWith('leaderboardEntries/') && store()[ref.path] !== undefined && !(opts && opts.merge)){
         throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
       }

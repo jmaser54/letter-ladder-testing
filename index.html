@@ -658,10 +658,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       if(!notedBefore) localStorage.removeItem('letterladder:guestClaim'); // an earlier sign-in's, long finished
       let signedIn = false;
       try{
-        const { getFirestore, collection, query, where, limit, getDocs, setDoc, getDoc, doc } =
+        const { getFirestore, collection, query, where, limit, getDocs, setDoc, getDoc, doc, deleteField } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
         // Finds the sign-in address in every account record format.
-        const { signInPlayer, looksLikeEmail, requestEmailConfirmation, showSignupNotice, refreshLoginCopies } = await import('./email-crypto.js?v=4');
+        const { signInPlayer, looksLikeEmail, requestEmailConfirmation, showSignupNotice, refreshLoginCopies } = await import('./email-crypto.js?v=5');
         const { createUserWithEmailAndPassword, signInWithEmailAndPassword, verifyBeforeUpdateEmail } =
           await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
 
@@ -690,7 +690,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
           if(r.error){ errorEl.textContent = r.error; return; }
           signedIn = true;
           if(claimedBy) claimedBy(r.user.uid);
-          await refreshLoginCopies({ user: r.user, password, db, doc, getDoc, setDoc }).catch(e => console.error('[account] could not update the encrypted sign-in email:', e));
+          await refreshLoginCopies({ user: r.user, password, db, doc, getDoc, setDoc, deleteField }).catch(e => console.error('[account] could not update the encrypted sign-in email:', e));
           // A new email is confirmed once Firebase signs the player in under it;
           // only then is it the recovery email (game.html Step 10 does the same).
           const recoveryRef = doc(db, 'playerRecovery', r.user.uid);
@@ -752,7 +752,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
           const emailSent = trimmedEmail ? await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: verifyBeforeUpdateEmail,
             savePending: (uid, pendingEmail) => setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })
-              .then(() => refreshLoginCopies({ user: cred.user, password, db, doc, getDoc, setDoc })) }) : null;
+              .then(() => refreshLoginCopies({ user: cred.user, password, db, doc, getDoc, setDoc, deleteField })) }) : null;
           overlay.remove();
           if(emailSent !== null) showSignupNotice(emailSent);
           // Stay on landing page — backfill runs when user navigates to game.html via Play.

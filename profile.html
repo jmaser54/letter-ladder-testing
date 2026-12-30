@@ -105,9 +105,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getAuth, onAuthStateChanged, updatePassword, verifyBeforeUpdateEmail, signOut, reauthenticateWithCredential, EmailAuthProvider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-  import { getFirestore, doc, getDoc, getDocFromServer, setDoc, collection, query, where, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  import { getFirestore, doc, getDoc, getDocFromServer, setDoc, collection, query, where, getDocs, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   // Real sign-in emails are stored only encrypted with the password.
-  import { isSyntheticEmail, refreshLoginCopies } from "./email-crypto.js?v=4";
+  import { isSyntheticEmail, refreshLoginCopies } from "./email-crypto.js?v=5";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -237,7 +237,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       }
 
       const updates = [];
-      const refreshCopies = (password) => refreshLoginCopies({ user, password, db, doc, getDoc, setDoc })
+      const refreshCopies = (password) => refreshLoginCopies({ user, password, db, doc, getDoc, setDoc, deleteField })
         .catch(e => console.error('[account] could not update the encrypted sign-in email:', e));
       try{
         if(newPassword){

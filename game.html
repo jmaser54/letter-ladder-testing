@@ -709,10 +709,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import {
     getFirestore, collection, doc, setDoc, getDoc, getDocFromServer, addDoc, deleteDoc,
-    query, where, orderBy, limit, getDocs, writeBatch
+    query, where, orderBy, limit, getDocs, writeBatch, deleteField
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   // Login for every account record format, and confirming emails (see email-crypto.js).
-  import { isSyntheticEmail, looksLikeEmail, signInPlayer, requestEmailConfirmation, showSignupNotice, refreshLoginCopies } from "./email-crypto.js?v=4";
+  import { isSyntheticEmail, looksLikeEmail, signInPlayer, requestEmailConfirmation, showSignupNotice, refreshLoginCopies } from "./email-crypto.js?v=5";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -811,7 +811,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       if(trimmedEmail){
         emailSent = await requestEmailConfirmation({ user: cred.user, email: trimmedEmail, verify: verifyBeforeUpdateEmail,
           savePending: (uid, pendingEmail) => setDoc(doc(db, 'playerRecovery', uid), { pendingEmail }, { merge: true })
-            .then(() => refreshLoginCopies({ user: cred.user, password, db, doc, getDoc, setDoc })) });
+            .then(() => refreshLoginCopies({ user: cred.user, password, db, doc, getDoc, setDoc, deleteField })) });
       }
       created = true;
       return { success: true, uid: cred.user.uid, username: username.trim(), emailSent };
@@ -853,7 +853,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       // their leaderboard setting has a real document behind it.
       try{
         await ensurePlayerDoc(r.user, r.username);
-        await refreshLoginCopies({ user: r.user, password, db, doc, getDoc, setDoc });
+        await refreshLoginCopies({ user: r.user, password, db, doc, getDoc, setDoc, deleteField });
       }catch(e){ console.error('[leaderboard] could not check/backfill players doc on sign-in:', e); }
       loggedIn = true;
       return { success: true, uid: r.user.uid, username: r.username };

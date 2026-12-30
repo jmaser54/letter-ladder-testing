@@ -11,11 +11,11 @@
 //   data = AES-256-GCM(email, random 12-byte IV, bound to the account id)
 //
 // Account record formats (players/{uid}), all supported by the login:
-//   authEmail     the sign-in address, readable. Always for username-only
-//                 accounts (username@players.letterladder.io, or
+//   authEmail     the sign-in address, readable. Only username-only addresses
+//                 belong here (username@players.letterladder.io, or
 //                 @letterladder.user if made on the home page; not personal).
-//                 Real emails in older records, and in ones made on a site
-//                 that doesn't have this file yet.
+//                 Older records may still hold a real email, until the player
+//                 next logs in (refreshLoginCopies).
 //   authEmailEnc  a real email, encrypted as above, once it is the account's
 //                 sign-in address.
 //   pendingEmailEnc  a new real email, encrypted the same way, from when its
@@ -23,10 +23,11 @@
 //                 soon as the link is clicked.
 //   neither       records from before 30 Aug 2026, or rebuilt after going missing.
 //
-// authEmail is NEVER changed or removed after sign-up: the same records are used
-// by every deployed version of the site, and replacing it with authEmailEnc locks
-// the player out of any version that can't read the new one. The encrypted copies
-// are only ever added next to it (refreshLoginCopies).
+// A real email in authEmail (or in recoveryEmail, where records from before
+// 30 Aug 2026 kept it) is readable by anyone who looks the username up. Once an
+// encrypted copy has been saved and shown to open, it is taken out. A site
+// running the version before this one (v4) can still log these players in: its
+// login reads authEmailEnc. A site from before that file existed could not.
 //
 // New accounts always start with a username-only address. An email given at
 // sign-up is attached only once the player confirms it (requestEmailConfirmation),
@@ -41,6 +42,10 @@
 //
 // Limit: this is only as strong as the password. A weak password can still
 // be guessed offline, one slow PBKDF2 guess at a time.
+
+// The test site shares its account records with the live site, so it doesn't
+// change older ones: that starts with the version players use.
+const KEEPS_OLD_RECORDS = typeof location !== 'undefined' && location.hostname === 'jmaser54.github.io';
 
 export const ITERATIONS = 600000;
 const SYNTHETIC_DOMAINS = ['@players.letterladder.io', '@letterladder.user'];
@@ -135,7 +140,9 @@ export async function signInPlayer({ typed, password, findPlayerByUsername, user
   const addresses = player ? addressesFor({ player, password, readRecovery: uid => readRecovery(uid).catch(e => {
     if(e && e.code === 'permission-denied') recoveryPrivate = true; else lookupError = e; // private is normal; anything else is a fault
     return null;
-  }) }) : [byEmail ? name : usernameToSyntheticEmail(name)];
+  }) }) : byEmail ? [name]
+    // No record: only a username-only account can be meant, made on either page.
+    : [usernameToSyntheticEmail(name), ...SYNTHETIC_DOMAINS.map(d => usernameToSyntheticEmail(name).replace(/@[^@]*$/, d))];
 
   const tried = new Set();
   let user = null, refusal = null;
@@ -208,23 +215,34 @@ export function showSignupNotice(sent){
 }
 
 // Keeps the encrypted copies login needs up to date: the account's real address
-// (authEmailEnc) when authEmail isn't it, and a new address still waiting for its
-// link to be clicked (pendingEmailEnc). Called whenever the page has just had the
-// player's password: sign-up, login, and password or email changes in Profile.
-// Never touches authEmail, and writes nothing when the copies are already right.
-export async function refreshLoginCopies({ user, password, db, doc, getDoc, setDoc }){
+// (authEmailEnc), and a new address still waiting for its link to be clicked
+// (pendingEmailEnc). Called whenever the page has just had the player's password:
+// sign-up, login, and password or email changes in Profile. Then takes readable
+// real emails out of the record, in the same write as (or after) the copy that
+// replaces them. Writes nothing when the record is already right.
+export async function refreshLoginCopies({ user, password, db, doc, getDoc, setDoc, deleteField }){
   if(!user || user.isAnonymous) return 'no account';
   const read = async (name) => { const s = await getDoc(doc(db, name, user.uid)); return s.exists() ? s.data() : null; };
   const [player, recovery] = await Promise.all([read('players'), read('playerRecovery')]);
   if(!player) return 'no players document yet';
   const clean = v => { const e = typeof v === 'string' ? v.trim().toLowerCase() : ''; return looksLikeEmail(e) && !isSyntheticEmail(e) ? e : null; };
   const current = clean(user.email), waiting = clean(recovery && recovery.pendingEmail);
+  const readable = deleteField && !KEEPS_OLD_RECORDS ? ['authEmail', 'recoveryEmail'].filter(k => clean(player[k])) : [];
   const changes = {};
-  if(current && current !== clean(player.authEmail) && await decryptEmail(player.authEmailEnc, password, user.uid) !== current)
+  if(current && (readable.length || current !== clean(player.authEmail)) && await decryptEmail(player.authEmailEnc, password, user.uid) !== current){
     changes.authEmailEnc = await encryptEmail(current, password, user.uid);
+    if(readable.length && await decryptEmail(changes.authEmailEnc, password, user.uid) !== current) throw new Error('the encrypted copy does not open');
+  }
   if(waiting && waiting !== current){
     if(await decryptEmail(player.pendingEmailEnc, password, user.uid) !== waiting) changes.pendingEmailEnc = await encryptEmail(waiting, password, user.uid);
   }else if(has(player.pendingEmailEnc)) changes.pendingEmailEnc = null;
+  if(readable.length){
+    // Kept where only the player can read it, before it goes from the public record.
+    const own = clean(player.recoveryEmail) || current;
+    if(own && !clean(recovery && recovery.recoveryEmail)) await setDoc(doc(db, 'playerRecovery', user.uid), { recoveryEmail: own }, { merge: true });
+    for(const k of readable) changes[k] = deleteField();
+    if(!current && changes.authEmail) changes.authEmail = user.email; // a username-only account after all
+  }
   if(!Object.keys(changes).length) return 'already up to date';
   await setDoc(doc(db, 'players', user.uid), changes, { merge: true });
   return 'saved: ' + Object.keys(changes).join(', ');
