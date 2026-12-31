@@ -105,16 +105,26 @@ module.exports = run('Delete account', [
       await ctx.close();
     }
   }],
-  ['Firebase refuses to remove the sign-in: the account is put back and works; a retry finishes', async ({ browser, base }) => {
+  ['Firebase refuses to remove the sign-in: never called done, nothing private is put back, and a retry finishes', async ({ browser, base }) => {
     for(const code of ['auth/requires-recent-login', 'auth/internal-error', 'auth/too-many-requests']){
       const { ctx, page } = await open(browser, base, { deleteUserErrors: [code] });
-      assertEqual(/not deleted|Too many/.test(await submit(page)), true, code);
-      const s = await state(page); assertEqual(['players/pat', 'playerRecovery/pat', 'playerStats/pat'].map(k => s.docs[k]), ['players/pat', 'playerRecovery/pat', 'playerStats/pat'].map(k => PRIVATE[k]), `${code}: records back`);
-      assertEqual([s.local['letterladder:deletionPending'], s.accounts, await freshLogin(browser, base, page)], [undefined, ['pat', 'rob'], 'Pat'], `${code}: login works elsewhere`);
-      // Carrying on instead: the game shows their results again.
-      if(code === 'auth/internal-error'){ await page.goto(base + '/game.html'); await page.waitForFunction(() => __FAKE_FB.docs['leaderboardEntries/pat_2026-12-20_easy'].visible === true, null, { timeout: 15000 }); await page.goto(base + '/delete-account.html'); await page.waitForSelector('#delete-account-btn'); }
+      assertEqual(/couldn't finish|Too many/.test(await submit(page)), true, code);
+      const s = await state(page); assertEqual([sorted(pick(s.docs, 'pat')), s.accounts, s.local['letterladder:deletionPending']], [sorted({ ...KEPT, ...hidden(BOARD), ...MARKER }), ['pat', 'rob'], 'pat'], `${code}: only the login is left to do`);
       assertEqual(await submit(page), 'done', `${code}: retry`); await assertGone(page, code); await ctx.close();
     }
+  }],
+  ['private data written from another device during the deletion is found and removed; if it keeps coming, it is not called done', async ({ browser, base }) => {
+    const back = { 'playerStats/pat': { easy: { played: 9 } }, 'playerRecovery/pat': { pendingEmail: 'pat2@example.com' }, ['dailyProgress/pat_' + DAY]: { snapshot: {} }, 'leaderboardEntries/pat_2026-12-21_hard': { ...entry(DAY), tier: 'hard' } };
+    const a = await open(browser, base, { afterCommit: { 3: back } }); assertEqual(await submit(a.page), 'done', 'finished');
+    const s = await state(a.page); assertEqual(Object.entries(pick(s.docs, 'pat')).filter(([k, d]) => /playerStats|playerRecovery|dailyProgress/.test(k) || d.visible), [], 'removed'); await a.ctx.close();
+    const every = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i + 1, { 'playerStats/pat': { a: i } }]));
+    const b = await open(browser, base, { afterCommit: every }); assertEqual(await submit(b.page), "We couldn't finish deleting your account. Check your connection and try again.", 'not called done');
+    assertEqual([(await state(b.page)).accounts, (await state(b.page)).steps], [['pat', 'rob'], []], 'the login is still there to finish with'); await b.ctx.close();
+  }],
+  ['a sign-in that has ended: nothing changes, and the player is told to log in again', async ({ browser, base }) => {
+    const { ctx, page } = await open(browser, base, { reloadError: 'auth/user-token-expired' });
+    assertEqual(await submit(page), 'Your sign-in here has ended. Please log in again, then come back to this page.', 'message');
+    assertEqual([sorted(pick((await state(page)).docs, 'pat')), (await state(page)).accounts], [sorted(everything), ['pat', 'rob']], 'untouched'); await ctx.close();
   }],
   ['a short connection drop at the last step is ridden out; a lost answer counts as done', async ({ browser, base }) => {
     for(const errs of [['auth/network-request-failed'], ['auth/network-request-failed', 'auth/network-request-failed'], ['lost'], ['auth/user-token-expired']]){
@@ -143,8 +153,8 @@ module.exports = run('Delete account', [
     const many = {}, prog = {}; for(let t = Date.parse('2026-07-27'), i = 0; i < 1200; i++, t += 864e5){ const d = new Date(t).toISOString().slice(0, 10); many[`leaderboardEntries/pat_${d}_easy`] = entry(d); prog[`dailyProgress/pat_${d}`] = { a: 1 }; }
     const { ctx, page } = await newPage(browser, { now: new Date('2029-11-08T12:00:00-05:00'), localStorage: { ...OTHERS, ...DEVICE }, fake: { user: PAT, accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: { ...PRIVATE, ...many, ...prog }, failCommits: { 5: 'unavailable' } } });
     await page.goto(base + '/delete-account.html'); await page.waitForSelector('#delete-account-btn');
-    assertEqual(/was not deleted/.test(await submit(page)), true, 'stopped half way'); const s = await state(page);
-    assertEqual([!!s.docs['players/pat'], !!s.docs['playerStats/pat'], Object.values(pick(s.docs, 'pat')).some(d => d.visible)], [true, true, false], 'username and stats go last');
+    assertEqual(/couldn't finish/.test(await submit(page)), true, 'stopped half way'); const s = await state(page);
+    assertEqual([s.docs['players/pat'], !!s.docs['playerStats/pat'], Object.values(pick(s.docs, 'pat')).some(d => d.visible)], [MARKER['players/pat'], false, false], 'marked first, so it can only go forward');
     assertEqual(await submit(page), 'done', 'retry'); assertEqual(Object.keys((await state(page)).docs).filter(k => !k.startsWith('leaderboardEntries/')), ['players/pat'], 'all gone'); await ctx.close();
   }],
   ['the game open on another device can\'t bring the account back or put a result on the board', async ({ browser, base }) => {
@@ -160,23 +170,22 @@ module.exports = run('Delete account', [
     const late = 'leaderboardEntries/pat_2026-12-21_hard'; const { ctx, page } = await open(browser, base, { afterCommit: { 1: { [late]: { ...entry(DAY), tier: 'hard' } } } });
     assertEqual([await submit(page), (await state(page)).docs[late].visible], ['done', false], 'hidden'); await ctx.close();
   }],
-  ['stopped after the private data, or while putting the account back: never half alive, and a retry finishes', async ({ browser, base }) => {
+  ['stopped anywhere after the marker: never half alive, and a retry finishes', async ({ browser, base }) => {
     const late = { 1: { 'leaderboardEntries/pat_2026-12-21_hard': { ...entry(DAY), tier: 'hard' } } };
-    for(const fake of [{ afterCommit: late, failCommits: { 3: 'unavailable' } }, { deleteUserErrors: ['auth/internal-error'], failCommits: { 3: 'unavailable' } }]){
+    for(const fake of [{ afterCommit: late, failCommits: { 3: 'unavailable' } }, { afterCommit: late, failCommits: { 4: 'unavailable' } }]){
       const { ctx, page } = await open(browser, base, fake);
       assertEqual(await submit(page), "We couldn't finish deleting your account. Check your connection and try again.", 'message'); const s = await state(page);
       assertEqual([s.docs['players/pat'], s.docs['playerStats/pat'], s.docs['playerRecovery/pat'], s.accounts], [MARKER['players/pat'], undefined, undefined, ['pat', 'rob']], 'marked, private data gone');
       assertEqual(await submit(page), 'done', 'retry'); const e = await state(page); assertEqual([e.accounts, Object.entries(e.docs).filter(([k, d]) => k.includes('/pat') && d.visible)], [['rob'], []], 'finished, nothing shown'); await ctx.close();
     }
   }],
-  ['tab closed during the last step: nothing of the account is left on the device; if Firebase refuses, its copies are put back', async ({ browser, base }) => {
-    for(const [err, kept] of [['lost', false], ['auth/internal-error', true]]){
-      const { ctx, page } = await open(browser, base, { deleteUserErrors: [err] }); const before = await state(page);
+  ['tab closed during the last step: nothing of the account is left on the device', async ({ browser, base }) => {
+    for(const err of ['lost', 'auth/internal-error']){
+      const { ctx, page } = await open(browser, base, { deleteUserErrors: [err] });
       await page.evaluate(() => { const real = sessionStorage.setItem; Storage.prototype.setItem = function(k, v){ if(k === '__fake_steps') real.call(this, '__atLast', JSON.stringify(Object.keys(localStorage).filter(x => /:Pat:|accountUsername/.test(x)))); return real.call(this, k, v); }; });
       await page.route(/game\.html/, r => r.fulfill({ contentType: 'text/html', body: '' }));
       await page.click('#delete-account-btn'); await page.fill('#delete-password', PW); await page.click('#confirm-yes-btn');
       await (await page.waitForFunction(() => sessionStorage.getItem('__atLast'))).jsonValue().then(v => assertEqual(v, '[]', 'already clean as the last step starts'));
-      if(kept){ await page.waitForFunction(() => (document.getElementById('delete-message') || {}).textContent); const s = await state(page); const own = l => Object.entries(l).filter(([k]) => /:Pat:|:pat$|accountUsername/.test(k) && !/RepairChecked/.test(k)).sort(); assertEqual(own(s.local), own(before.local), 'put back'); }
       await ctx.close();
     }
   }],
@@ -211,7 +220,7 @@ module.exports = run('Delete account', [
     for(const mobile of [false, 'iPhone 13']) for(const pending of [false, true]){
       const { ctx, page } = await plainPage(browser, { mobile, now: NOW, localStorage: { ...DEVICE, ...(pending ? { 'letterladder:deletionPending': 'pat' } : {}) }, fake: { user: PAT, accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: { ...everything } } });
       await page.goto(base + '/delete-account.html'); await page.waitForSelector('.empty-state:not(:has-text("Loading"))'); await page.waitForTimeout(300); const s = await state(page);
-      assertEqual([await page.innerText('#delete-content'), await page.$$eval('#delete-content button, #delete-content input, #delete-content form', l => l.length)], ['Account deletion is switched off on this test site. Nothing has been deleted.', 0], 'says so, nothing to press');
+      assertEqual([await page.innerText('#delete-content'), await page.$$eval('#delete-content button, #delete-content input, #delete-content form', l => l.length)], ['Account deletion is switched off on this test site. This page can\'t delete anything.', 0], 'says so, nothing to press');
       assertEqual([sorted(s.docs), s.accounts, s.user, s.steps, await page.evaluate(() => [window.__FAKE_FB_WRITES || [], window.__FAKE_FB_READS || []])], [sorted(everything), ['pat'], 'pat', [], [[], []]], 'untouched'); await ctx.close();
     }
   }],

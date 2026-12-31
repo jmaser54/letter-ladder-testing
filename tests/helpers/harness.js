@@ -36,7 +36,7 @@ const STUBS = {
   'firebase-auth.js': `
     const cfg = () => window.__FAKE_FB || {};
     const auth = { currentUser: null };
-    const mkUser = u => u ? Object.assign({ email: null, metadata: { creationTime: 'Mon, 08 Sep 2026 05:22:20 GMT' }, reload: async () => {} }, u) : null;
+    const mkUser = u => u ? Object.assign({ email: null, metadata: { creationTime: 'Mon, 08 Sep 2026 05:22:20 GMT' }, reload: async () => { if(cfg().reloadError) throw Object.assign(new Error(cfg().reloadError), { code: cfg().reloadError }); } }, u) : null;
     // A second app instance (guest-entry.js) has its own signed-in user, kept as c.guest.
     let guestAuth = null;
     export const getAuth = app => !(app && app.name) ? auth : (guestAuth = guestAuth || { guest: true, currentUser: mkUser((JSON.parse(sessionStorage.getItem('__fake_fb') || '{}')).guest), authStateReady: async () => {} });

@@ -986,7 +986,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     try{
       const user = auth.currentUser;
       const scoreData = {
-        date, tier, timeMs, hintsUsed, displayName,
+        date, tier, timeMs, hintsUsed,
+        displayName: user && !user.isAnonymous ? displayName : 'Guest', // never a username on a record no account owns
         uid: user ? user.uid : null,
         isGuest: !user || user.isAnonymous,
         createdAt: Date.now(),
@@ -2440,7 +2441,7 @@ async function submitCurrentScore(tier, displayName, forceIfElapsed = false, day
   const uid = user ? user.uid : null;
   const isGuest = !user || user.isAnonymous;
 
-  const scoreData = { date: day, tier, timeMs, hintsUsed, displayName, uid, isGuest };
+  const scoreData = { date: day, tier, timeMs, hintsUsed, displayName: isGuest ? 'Guest' : displayName, uid, isGuest };
 
   // Always write to the immutable scores event log
   await window.LetterLadderAuth.submitScore({ date: day, tier, timeMs, hintsUsed, displayName });
