@@ -712,7 +712,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     query, where, orderBy, limit, getDocs, writeBatch, deleteField
   } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   // Login for every account record format, and confirming emails (see email-crypto.js).
-  import { isSyntheticEmail, looksLikeEmail, signInPlayer, requestEmailConfirmation, showSignupNotice, refreshLoginCopies } from "./email-crypto.js?v=6";
+  import { isSyntheticEmail, looksLikeEmail, signInPlayer, requestEmailConfirmation, showSignupNotice, refreshLoginCopies } from "./email-crypto.js?v=7";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -1018,6 +1018,12 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     hideGuestEntries: (day, times) => guestEntry().then(m => m.hideGuestEntries(app, auth.currentUser.uid, day, times)),
   };
   onAuthStateChanged(auth, user => window.LetterLadderHowTo?.authChanged(user));
+  // Coming back to an open game: if the account has been deleted elsewhere,
+  // this ends its session here (Firebase would otherwise take up to an hour).
+  document.addEventListener('visibilitychange', () => {
+    const user = auth.currentUser;
+    if(!document.hidden && user && !user.isAnonymous) user.reload().catch(() => {});
+  });
 </script>
 <script src="howto.js?v=5"></script>
 </head>
@@ -4729,6 +4735,7 @@ let ownerCheckDone = false;
           const playerSnap = await window.LetterLadderAuth.getDocFromServer(
             window.LetterLadderAuth.doc(window.LetterLadderAuth.db, 'players', player.uid)
           );
+          if(playerSnap.exists() && playerSnap.data().deleted){ window.location.replace('delete-account.html'); return; } // cut short on another device
           if(playerSnap.exists()){
             const authoritativeUsername = playerSnap.data().username;
             if(authoritativeUsername){

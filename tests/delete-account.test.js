@@ -12,6 +12,8 @@ const PRIVATE = { 'players/pat': { username: 'Pat', usernameLower: 'pat', create
   'dailyProgress/pat_2026-07-27': { snapshot: {} }, 'dailyProgress/pat_2026-10-03': { snapshot: {} }, ['dailyProgress/pat_' + DAY]: { snapshot: {} } };
 const KEPT = { 'scores/pat_2026-12-20_easy': { uid: 'pat', date: '2026-12-20', tier: 'easy', timeMs: 4000 } };
 const BOARD = { 'leaderboardEntries/pat_2026-12-20_easy': entry('2026-12-20'), 'leaderboardEntries/pat_2026-12-21_easy': entry(DAY) };
+// What takes the username record's place: nothing about the player, and it keeps any device from building the account again.
+const MARKER = { 'players/pat': { deleted: true, leaderboardVisible: false } };
 const DEVICE = { 'letterladder:accountUsername': 'Pat', 'letterladder:Pat:stats': '{}', [`letterladder:Pat:${DAY}:easy`]: '{"3":"her"}', 'letterladder:Pat:ownerUid': 'pat', 'letterladder:leaderboardVisible:pat': 'true', 'letterladder:leaderboardRepairChecked:pat': DAY, 'letterladder:activeTier': 'hard' };
 const OTHERS = { 'letterladder:guest:stats': '{"easy":{}}', 'letterladder:Patricia:stats': '{}', 'letterladder:timerChoice': 'timed', 'letterladder:timerChoiceMade': '1', 'letterladder:howToPlaySeen': '1', 'letterladder:lastViewedDateKey': DAY };
 
@@ -34,7 +36,7 @@ const hidden = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { .
 const sorted = o => Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1);
 async function assertGone(page, label){
   const s = await state(page);
-  assertEqual(sorted(pick(s.docs, 'pat')), sorted({ ...KEPT, ...hidden(BOARD) }), `${label}: only the private record of results is left`);
+  assertEqual(sorted(pick(s.docs, 'pat')), sorted({ ...KEPT, ...hidden(BOARD), ...MARKER }), `${label}: only the private record of results is left`);
   assertEqual([s.accounts, s.user && s.user !== 'anon1' ? s.user : null], [['rob'], null], `${label}: sign-in gone`);
   assertEqual(sorted(pick(s.docs, 'rob')), sorted(ROB), `${label}: another player untouched`);
   assertEqual(Object.keys(s.local).filter(k => /:Pat:|:pat$|accountUsername|deletionPending/.test(k)), [], `${label}: nothing of the account left on the device`);
@@ -108,7 +110,7 @@ module.exports = run('Delete account', [
     for(const errs of [['auth/network-request-failed'], ['auth/network-request-failed', 'auth/network-request-failed'], ['lost'], ['auth/user-token-expired']]){
       const { ctx, page } = await open(browser, base, { deleteUserErrors: errs.slice() }); assertEqual(await submit(page), 'done', errs.join()); 
       if(errs[0] !== 'auth/user-token-expired') await assertGone(page, errs.join());
-      assertEqual([(await state(page)).docs['players/pat'], (await state(page)).user === 'pat'], [undefined, false], 'signed out, and nothing built again'); await ctx.close();
+      assertEqual([(await state(page)).docs['players/pat'], (await state(page)).user === 'pat'], [MARKER['players/pat'], false], 'signed out, and nothing built again'); await ctx.close();
     }
   }],
   ['connection lost at the last step, tab closed: home and game bring the player back to finish', async ({ browser, base }) => {
@@ -116,7 +118,7 @@ module.exports = run('Delete account', [
       const { ctx, page } = await open(browser, base, { deleteUserErrors: Array(3).fill('auth/network-request-failed') });
       assertEqual(await submit(page), "We couldn't finish deleting your account. Check your connection and try again.", 'message');
       await page.goto(`${base}/${pg}.html`); await page.waitForURL(/delete-account/, { timeout: 15000 }); await page.waitForSelector('#delete-password');
-      const s = await state(page); assertEqual([Object.keys(pick(s.docs, 'pat')).sort(), await page.innerText('.warning-text')], [Object.keys({ ...KEPT, ...BOARD }).sort(), 'Your account is only partly deleted. Enter your password to finish.'], `${pg}: not built again`);
+      const s = await state(page); assertEqual([Object.keys(pick(s.docs, 'pat')).sort(), await page.innerText('.warning-text')], [Object.keys({ ...KEPT, ...BOARD, ...MARKER }).sort(), 'Your account is only partly deleted. Enter your password to finish.'], `${pg}: not built again`);
       await submit(page, 'nope'); assertEqual((await state(page)).accounts, ['pat', 'rob'], 'wrong password still refused');
       assertEqual(await submit(page), 'done', `${pg}: finished`); await assertGone(page, pg); await ctx.close();
     }
@@ -133,7 +135,67 @@ module.exports = run('Delete account', [
     await page.goto(base + '/delete-account.html'); await page.waitForSelector('#delete-account-btn');
     assertEqual(/was not deleted/.test(await submit(page)), true, 'stopped half way'); const s = await state(page);
     assertEqual([!!s.docs['players/pat'], !!s.docs['playerStats/pat'], Object.values(pick(s.docs, 'pat')).some(d => d.visible)], [true, true, false], 'username and stats go last');
-    assertEqual(await submit(page), 'done', 'retry'); assertEqual(Object.keys((await state(page)).docs).filter(k => !k.startsWith('leaderboardEntries/')), [], 'all gone'); await ctx.close();
+    assertEqual(await submit(page), 'done', 'retry'); assertEqual(Object.keys((await state(page)).docs).filter(k => !k.startsWith('leaderboardEntries/')), ['players/pat'], 'all gone'); await ctx.close();
+  }],
+  ['the game open on another device can\'t bring the account back or put a result on the board', async ({ browser, base }) => {
+    const { ctx, page } = await open(browser, base); assertEqual(await submit(page), 'done', 'deleted'); const after = (await state(page)).docs; await ctx.close();
+    // There, Firebase still accepts the old sign-in for up to an hour.
+    const o = await newPage(browser, { now: NOW, localStorage: { ...OTHERS, ...DEVICE }, fake: { user: PAT, docs: { ...ROB, ...PRIVATE, ...KEPT } } });
+    await o.page.goto(base + '/game.html'); await o.page.waitForFunction(() => accountScopeReady === true && accountScope === 'Pat');
+    const left = await o.page.evaluate(async docs => { __FAKE_FB.docs = docs; localStorage.setItem(timerElapsedKey('medium'), '4200'); await submitCurrentScore('medium', 'Pat', true);
+      const u = LetterLadderAuth.getCurrentUser(); await LetterLadderAuth.ensurePlayerDoc(u, 'Pat').catch(() => {}); await LetterLadderAuth.repairHiddenEntries(u, 'Pat').catch(() => {}); return __FAKE_FB.docs; }, after);
+    assertEqual([left['players/pat'], Object.entries(left).filter(([k, d]) => k.startsWith('leaderboardEntries/pat') && d.visible).map(([k]) => k)], [MARKER['players/pat'], []], 'no username record, nothing on the board'); await o.ctx.close();
+  }],
+  ['a result filed from another device during the deletion is hidden too', async ({ browser, base }) => {
+    const late = 'leaderboardEntries/pat_2026-12-21_hard'; const { ctx, page } = await open(browser, base, { afterCommit: { 1: { [late]: { ...entry(DAY), tier: 'hard' } } } });
+    assertEqual([await submit(page), (await state(page)).docs[late].visible], ['done', false], 'hidden'); await ctx.close();
+  }],
+  ['stopped after the private data, or while putting the account back: never half alive, and a retry finishes', async ({ browser, base }) => {
+    const late = { 1: { 'leaderboardEntries/pat_2026-12-21_hard': { ...entry(DAY), tier: 'hard' } } };
+    for(const fake of [{ afterCommit: late, failCommits: { 3: 'unavailable' } }, { deleteUserErrors: ['auth/internal-error'], failCommits: { 3: 'unavailable' } }]){
+      const { ctx, page } = await open(browser, base, fake);
+      assertEqual(await submit(page), "We couldn't finish deleting your account. Check your connection and try again.", 'message'); const s = await state(page);
+      assertEqual([s.docs['players/pat'], s.docs['playerStats/pat'], s.docs['playerRecovery/pat'], s.accounts], [MARKER['players/pat'], undefined, undefined, ['pat', 'rob']], 'marked, private data gone');
+      assertEqual(await submit(page), 'done', 'retry'); const e = await state(page); assertEqual([e.accounts, Object.entries(e.docs).filter(([k, d]) => k.includes('/pat') && d.visible)], [['rob'], []], 'finished, nothing shown'); await ctx.close();
+    }
+  }],
+  ['tab closed during the last step: nothing of the account is left on the device; if Firebase refuses, its copies are put back', async ({ browser, base }) => {
+    for(const [err, kept] of [['lost', false], ['auth/internal-error', true]]){
+      const { ctx, page } = await open(browser, base, { deleteUserErrors: [err] }); const before = await state(page);
+      await page.evaluate(() => { const real = sessionStorage.setItem; Storage.prototype.setItem = function(k, v){ if(k === '__fake_steps') real.call(this, '__atLast', JSON.stringify(Object.keys(localStorage).filter(x => /:Pat:|accountUsername/.test(x)))); return real.call(this, k, v); }; });
+      await page.route(/game\.html/, r => r.fulfill({ contentType: 'text/html', body: '' }));
+      await page.click('#delete-account-btn'); await page.fill('#delete-password', PW); await page.click('#confirm-yes-btn');
+      await (await page.waitForFunction(() => sessionStorage.getItem('__atLast'))).jsonValue().then(v => assertEqual(v, '[]', 'already clean as the last step starts'));
+      if(kept){ await page.waitForFunction(() => (document.getElementById('delete-message') || {}).textContent); const s = await state(page); const own = l => Object.entries(l).filter(([k]) => /:Pat:|:pat$|accountUsername/.test(k) && !/RepairChecked/.test(k)).sort(); assertEqual(own(s.local), own(before.local), 'put back'); }
+      await ctx.close();
+    }
+  }],
+  ['cut short, then logged out: logging in again, here or on another device, leads back to finish it', async ({ browser, base }) => {
+    for(const email of ['pat@example.com', PAT.email]) for(const pg of ['index', 'game']){
+      const user = { ...PAT, email }; const { ctx, page } = await open(browser, base, { accounts: [{ uid: 'pat', email, password: PW }, { uid: 'rob', email: 'rob@example.com', password: PW }], deleteUserErrors: Array(3).fill('auth/network-request-failed') }, { user });
+      await submit(page); assertEqual(/log back in with your email address/.test(await page.innerText('.warning-text')), email !== PAT.email, 'told how to come back');
+      const c = await state(page); await ctx.close();
+      const o = await newPage(browser, { now: NOW, localStorage: OTHERS, fake: { user: null, accounts: [{ uid: 'pat', email, password: PW }], docs: c.docs } }), p = o.page;
+      const F = pg === 'index' ? ['#auth-username', '#auth-password', '#auth-submit'] : ['#acct-username-field', '#acct-password-field', '#acct-submit-btn'];
+      await p.goto(`${base}/${pg}.html`); await p.waitForSelector('#account-icon-btn'); await p.waitForTimeout(400); await p.click('#account-icon-btn'); await p.click('.account-dropdown a:has-text("Log in")');
+      await p.fill(F[0], email === PAT.email ? 'Pat' : email); await p.fill(F[1], PW); await p.click(F[2]); await p.waitForURL(/delete-account/, { timeout: 8000 }); await p.waitForSelector('#delete-password');
+      assertEqual([await submit(p), (await state(p)).accounts, (await state(p)).docs['players/pat']], ['done', [], MARKER['players/pat']], `${pg} ${email}: finished`); await o.ctx.close();
+    }
+  }],
+  ['cut short: a device already logged in is brought to finish it instead of building the account again', async ({ browser, base }) => {
+    const o = await newPage(browser, { now: NOW, localStorage: { ...OTHERS, ...DEVICE }, fake: { user: PAT, accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: { ...KEPT, ...hidden(BOARD), ...MARKER } } });
+    await o.page.goto(base + '/game.html'); await o.page.waitForURL(/delete-account/, { timeout: 8000 }); await o.page.waitForSelector('#delete-password');
+    assertEqual([(await o.page.innerText('.warning-text')).startsWith('Your account is only partly deleted'), await submit(o.page)], [true, 'done'], 'finished'); await o.ctx.close();
+  }],
+  ['a device whose clock is wrong still removes every day, and every copy on it', async ({ browser, base }) => {
+    const { ctx, page } = await newPage(browser, { now: new Date('2026-08-02T12:00:00-04:00'), localStorage: { ...OTHERS, 'letterladder:Pat:stats': '{}', 'letterladder:Pat:ownerUid': 'pat' },
+      fake: { user: { ...PAT, metadata: { lastSignInTime: NOW.toUTCString() } }, accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: { ...PRIVATE, 'dailyProgress/pat_2027-01-03': { a: 1 }, 'players/pat': { createdAt: 1 } } } });
+    await page.goto(base + '/delete-account.html'); await page.waitForSelector('#delete-account-btn'); assertEqual(await submit(page), 'done', 'done');
+    const s = await state(page); assertEqual([Object.keys(s.docs), Object.keys(s.local).filter(k => k.includes(':Pat:'))], [['players/pat'], []], 'nothing left'); await ctx.close();
+  }],
+  ['the page says, before the password is typed, what is kept', async ({ browser, base }) => {
+    const { ctx, page } = await open(browser, base); await page.click('#delete-account-btn'); const t = await page.innerText('#delete-content');
+    assertEqual([/past results, including your username, is kept/.test(t), await page.getAttribute('#delete-content a', 'href')], [true, 'privacy.html'], 'says so'); await ctx.close();
   }],
   ['guests and signed-out visitors are told there is no account', async ({ browser, base }) => {
     for(const user of [null, { uid: 'anon1', isAnonymous: true }]){ const { ctx, page } = await open(browser, base, {}, { user }); assertEqual(await page.innerText('#delete-content'), "You're not signed into an account.", 'message'); await ctx.close(); }

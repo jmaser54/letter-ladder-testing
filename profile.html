@@ -107,7 +107,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   import { getAuth, onAuthStateChanged, updatePassword, verifyBeforeUpdateEmail, signOut, reauthenticateWithCredential, EmailAuthProvider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import { getFirestore, doc, getDoc, getDocFromServer, setDoc, collection, query, where, getDocs, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
   // Real sign-in emails are stored only encrypted with the password.
-  import { isSyntheticEmail, refreshLoginCopies } from "./email-crypto.js?v=6";
+  import { isSyntheticEmail, refreshLoginCopies } from "./email-crypto.js?v=7";
 
   const firebaseConfig = {
     apiKey: "AIzaSyCBnp4e0ea-eWy4x2WLtTyNyV5r5TpdNdM",
@@ -159,6 +159,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     let existingEmail = '';
     try{
       const snap = await getDoc(doc(db, 'players', user.uid));
+      if(snap.exists() && snap.data().deleted){ window.location.replace('delete-account.html'); return; } // a deletion that was cut short
       if(snap.exists()){
         if(snap.data().createdAt) joinDateText = formatJoinDate(snap.data().createdAt);
       }

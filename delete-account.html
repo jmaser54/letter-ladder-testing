@@ -75,6 +75,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getAuth, onAuthStateChanged, deleteUser, reauthenticateWithCredential, EmailAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { isSyntheticEmail } from "./email-crypto.js?v=7";
   import { getFirestore, doc, getDocFromServer, collection, query, where, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -97,18 +98,25 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   //  2. Leaderboard entries are hidden. (If the deletion goes no further, the
   //     game page's daily check shows them again.)
   //  3. Everything private goes in one all-or-nothing write: saved progress,
-  //     stats, recovery email and the username record.
+  //     stats, recovery email and the username record. A blank marker takes the
+  //     username record's place: a game still open on another device (Firebase
+  //     accepts its old sign-in for up to an hour) would otherwise build the
+  //     account again, or put a result on the board. Results filed from there
+  //     up to that moment are then hidden too.
   //  4. The sign-in itself. If Firebase refuses, the stats, recovery email and
   //     username record are put back, so the account works as before.
   // Firestore and the sign-in can't be removed together, so from step 3 until
   // the end this device keeps a note (PENDING_KEY), and the home and game pages
-  // bring the player back here to finish.
+  // bring the player back here to finish. On other devices the marker does that
+  // (email-crypto.js signInPlayer, game.html Step 1).
   //
   // Scores and hidden entries stay, private to the deleted account's ID: the
   // rules let nobody remove one, or a player could erase a result and play the
-  // same puzzle again for a better one.
+  // same puzzle again for a better one. They keep the username too: the rules
+  // don't let it be changed.
   const PENDING_KEY = 'letterladder:deletionPending';
   const LAUNCH_DAY = '2026-07-27'; // game.html LAUNCH_DATE_KEY
+  const MARKER = { deleted: true, leaderboardVisible: false };
   const GONE = ['auth/user-token-expired', 'auth/user-not-found', 'auth/invalid-user-token'];
   const BATCH = 450; // Firestore takes at most 500 writes at once
 
@@ -117,15 +125,48 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   // Saved progress is one record per puzzle day and can't be listed, so every
   // day there has been a puzzle is named. Removing one that isn't there is fine.
-  function puzzleDays(){
-    const days = [], end = Date.now() + 86400000;
+  // The password check has just set lastSignInTime by Firebase's clock, in case
+  // this device's is slow; the extra month is for one that has been fast.
+  function puzzleDays(user){
+    const days = [], end = Math.max(Date.now(), Date.parse(user.metadata && user.metadata.lastSignInTime) || 0) + 31 * 86400000;
     for(let t = Date.parse(LAUNCH_DAY); t <= end; t += 86400000) days.push(new Date(t).toISOString().slice(0, 10));
     return days;
   }
 
   async function deleteEverything(user, password){
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    await hideEntries(user);
 
+    const core = ['playerStats', 'playerRecovery', 'players'].map(name => doc(db, name, user.uid));
+    const saved = await Promise.all(core.map(ref => getDocFromServer(ref)));
+    const player = saved[2].exists() && !saved[2].data().deleted ? saved[2].data() : null;
+    localStorage.setItem(PENDING_KEY, user.uid);
+    const refs = [...puzzleDays(user).map(day => doc(db, 'dailyProgress', `${user.uid}_${day}`)), ...core];
+    for(let i = 0; i < refs.length; i += BATCH){ // the core records are in the last one
+      const batch = writeBatch(db);
+      refs.slice(i, i + BATCH).forEach(ref => ref === core[2] ? batch.set(ref, MARKER) : batch.delete(ref));
+      await inTime(batch.commit());
+    }
+    await hideEntries(user);
+    const copies = clearDevice(user.uid, player && player.username); // before the last step: the tab may be closed during it
+
+    try{ await removeSignIn(user); }
+    catch(e){
+      if(e.code !== 'auth/network-request-failed' && player){
+        const batch = writeBatch(db);
+        saved.forEach((snap, i) => { if(snap.exists()) batch.set(core[i], snap.data()); });
+        await inTime(batch.commit());
+        for(const [key, value] of copies) localStorage.setItem(key, value);
+        localStorage.removeItem(PENDING_KEY); // whole again
+      }
+      throw e;
+    }
+    // Never left signed in here as an account that is gone: the game would write to it.
+    if(auth.currentUser) await signOut(auth);
+    localStorage.removeItem(PENDING_KEY);
+  }
+
+  async function hideEntries(user){
     const entries = await getDocs(query(collection(db, 'leaderboardEntries'), where('uid', '==', user.uid)));
     if(entries.metadata && entries.metadata.fromCache) throw Object.assign(new Error('offline'), { code: 'timeout' });
     const shown = entries.docs.filter(d => d.data().visible !== false);
@@ -134,31 +175,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       shown.slice(i, i + BATCH).forEach(d => batch.update(d.ref, { visible: false }));
       await inTime(batch.commit());
     }
-
-    const core = ['playerStats', 'playerRecovery', 'players'].map(name => doc(db, name, user.uid));
-    const saved = await Promise.all(core.map(ref => getDocFromServer(ref)));
-    const player = saved[2].exists() ? saved[2].data() : null;
-    localStorage.setItem(PENDING_KEY, user.uid);
-    const refs = [...puzzleDays().map(day => doc(db, 'dailyProgress', `${user.uid}_${day}`)), ...core];
-    for(let i = 0; i < refs.length; i += BATCH){ // the core records are in the last one
-      const batch = writeBatch(db);
-      refs.slice(i, i + BATCH).forEach(ref => batch.delete(ref));
-      await inTime(batch.commit());
-    }
-
-    try{ await removeSignIn(user); }
-    catch(e){
-      if(e.code !== 'auth/network-request-failed' && player){
-        const batch = writeBatch(db);
-        saved.forEach((snap, i) => { if(snap.exists()) batch.set(core[i], snap.data()); });
-        await inTime(batch.commit());
-        localStorage.removeItem(PENDING_KEY); // whole again
-      }
-      throw e;
-    }
-    // Never left signed in here as an account that is gone: the game would write to it.
-    if(auth.currentUser) await signOut(auth);
-    clearDevice(user.uid, player && player.username);
   }
 
   // Resolves once the sign-in is gone, including when an earlier try had already
@@ -176,24 +192,31 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     }
   }
 
+  // Removes this device's copies of the account, and returns them.
   function clearDevice(uid, username){
-    const names = [username, localStorage.getItem('letterladder:accountUsername')].filter(Boolean);
-    for(const key of Object.keys(localStorage)) if(names.some(n => key.startsWith(`letterladder:${n}:`))) localStorage.removeItem(key);
+    const all = Object.entries({ ...localStorage });
+    const owned = all.filter(([k, v]) => k.endsWith(':ownerUid') && v === uid).map(([k]) => k.slice('letterladder:'.length, -':ownerUid'.length));
+    const names = [username, localStorage.getItem('letterladder:accountUsername'), ...owned].filter(Boolean);
     let claim = null;
     try{ claim = JSON.parse(localStorage.getItem('letterladder:guestClaim')); }catch(e){}
-    if(claim && claim.account === uid) for(const key of ['letterladder:guestClaim', 'letterladder:pendingGuestBackfill']) localStorage.removeItem(key);
-    for(const key of [`letterladder:leaderboardVisible:${uid}`, `letterladder:leaderboardRepairChecked:${uid}`,
-      'letterladder:accountUsername', 'letterladder:activeTier', 'letterladder:lastViewedDateKey', PENDING_KEY]) localStorage.removeItem(key);
+    const single = [`letterladder:leaderboardVisible:${uid}`, `letterladder:leaderboardRepairChecked:${uid}`,
+      'letterladder:accountUsername', 'letterladder:activeTier', 'letterladder:lastViewedDateKey',
+      ...(claim && claim.account === uid ? ['letterladder:guestClaim', 'letterladder:pendingGuestBackfill'] : [])];
+    const copies = all.filter(([k]) => single.includes(k) || names.some(n => k.startsWith(`letterladder:${n}:`)));
+    for(const [key] of copies) localStorage.removeItem(key);
     sessionStorage.removeItem('letterladder:signupNotice');
+    return copies;
   }
 
   // The username record goes together with everything else private, so while it
-  // is there the account still works and there is nothing to finish.
+  // is there the account still works and there is nothing to finish. (A record
+  // that is simply missing counts only if this device was deleting the account.)
   async function isUnfinished(user){
-    if(localStorage.getItem(PENDING_KEY) !== user.uid) return false;
-    const whole = await getDocFromServer(doc(db, 'players', user.uid)).then(snap => snap.exists(), () => false);
-    if(whole) localStorage.removeItem(PENDING_KEY);
-    return !whole;
+    const noted = localStorage.getItem(PENDING_KEY) === user.uid;
+    const unfinished = await getDocFromServer(doc(db, 'players', user.uid)).then(snap => snap.exists() ? !!snap.data().deleted : noted, () => noted);
+    if(unfinished) localStorage.setItem(PENDING_KEY, user.uid);
+    else if(noted) localStorage.removeItem(PENDING_KEY);
+    return unfinished;
   }
 
   function messageFor(error, uid){
@@ -210,7 +233,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   function renderInitial(user){
     contentEl.innerHTML = `
       <div class="delete-card">
-        <div class="warning-text">Permanently delete your account and associated account data? This action cannot be undone.</div>
+        <div class="warning-text">Permanently delete your account? This action cannot be undone.</div>
         <button type="button" class="btn-danger" id="delete-account-btn">Delete account</button>
       </div>
     `;
@@ -222,8 +245,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     contentEl.innerHTML = `
       <form class="delete-card" id="delete-form">
         <div class="warning-text">${unfinished
-          ? "Your account is only partly deleted. Enter your password to finish."
-          : 'Are you sure? This will permanently delete your account and associated data. Enter your password to confirm.'}</div>
+          ? `Your account is only partly deleted. Enter your password to finish.${isSyntheticEmail(user.email) ? '' : ' (If you log out first, log back in with your email address to finish it.)'}`
+          : 'Are you sure? This permanently deletes your login, email, stats and saved progress, and takes your results off the leaderboards. A private record of past results, including your username, is kept (see our <a href="privacy.html">Privacy Policy</a>). Enter your password to confirm.'}</div>
         <input type="password" class="form-field" id="delete-password" placeholder="Password" aria-label="Password" autocomplete="current-password">
         <div class="form-message" id="delete-message" role="alert"></div>
         <div class="confirm-actions">

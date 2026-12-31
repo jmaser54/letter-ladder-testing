@@ -173,6 +173,11 @@ export async function signInPlayer({ typed, password, findPlayerByUsername, user
     return { error: WRONG_ACCOUNT };
   }
   const own = await readPlayer(user.uid).catch(() => null);
+  if(own && own.deleted){ // a deletion that was cut short is finished first (delete-account.html)
+    localStorage.setItem('letterladder:deletionPending', user.uid);
+    window.location.replace('delete-account.html');
+    return new Promise(() => {}); // the page is on its way out
+  }
   if(own && own.username) return { username: own.username, user };
   if(!byEmail) return { username: name, user }; // username-only account whose record is missing
   await signOut();

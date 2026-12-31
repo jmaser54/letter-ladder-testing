@@ -23,8 +23,8 @@ async function open(browser, base, { accounts = [], docs = {}, ls = LS } = {}){
 const db = page => page.evaluate(() => window.__FAKE_FB.docs || {});
 const signedIn = page => page.evaluate(() => (window.__FAKE_FB.user || {}).uid || null);
 // Decrypt in the page with the real module (WebCrypto), as the login does.
-const decrypt = (page, blob, password, uid = 'jeffuid') => page.evaluate(async ([b, p, u]) => (await import('/email-crypto.js?v=6')).decryptEmail(b, p, u), [blob, password, uid]);
-const encrypt = (page, email, password, uid = 'jeffuid') => page.evaluate(async ([e, p, u]) => (await import('/email-crypto.js?v=6')).encryptEmail(e, p, u), [email, password, uid]);
+const decrypt = (page, blob, password, uid = 'jeffuid') => page.evaluate(async ([b, p, u]) => (await import('/email-crypto.js?v=7')).decryptEmail(b, p, u), [blob, password, uid]);
+const encrypt = (page, email, password, uid = 'jeffuid') => page.evaluate(async ([e, p, u]) => (await import('/email-crypto.js?v=7')).encryptEmail(e, p, u), [email, password, uid]);
 
 // Home page log in / create account through the real UI.
 async function homeAuth(page, base, mode, { username, password, email }){

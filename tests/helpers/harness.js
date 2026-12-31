@@ -180,11 +180,12 @@ const STUBS = {
     export async function deleteDoc(ref){ writes().push({ path: ref.path, deleted: true }); delete store()[ref.path]; persist(); }
     export function writeBatch(){
       const ops = [];
-      return { update(ref, data){ ops.push([ref, data]); }, set(ref, data, o){ ops.push([ref, data, o]); }, delete(ref){ ops.push([ref]); },
+      return { update(ref, data){ ops.push([ref, data]); }, set(ref, data, o){ ops.push([ref, data, o || {}]); }, delete(ref){ ops.push([ref]); },
+        // __FAKE_FB.afterCommit: { n: docs } is what another device writes right after the nth one.
         // __FAKE_FB.failCommits: { n: code } fails the nth batch of the page. All or nothing, like Firestore.
         async commit(){ const n = window.__FAKE_FB_COMMITS = (window.__FAKE_FB_COMMITS || 0) + 1, code = (cfg().failCommits || {})[n];
           if(code) throw Object.assign(new Error(code), { code });
-          for(const [ref, data] of ops){ if(!data){ writes().push({ path: ref.path, deleted: true }); delete store()[ref.path]; continue; } writes().push({ path: ref.path, data: clone(data), merge: true, batch: true }); store()[ref.path] = Object.assign({}, store()[ref.path] || {}, clone(data)); } persist(); } };
+          for(const [ref, data, o] of ops){ if(!data){ writes().push({ path: ref.path, deleted: true }); delete store()[ref.path]; continue; } writes().push({ path: ref.path, data: clone(data), merge: true, batch: true }); store()[ref.path] = o && !o.merge ? clone(data) : Object.assign({}, store()[ref.path] || {}, clone(data)); } Object.assign(store(), clone((cfg().afterCommit || {})[n]) || {}); persist(); } };
     }
   `,
 };
