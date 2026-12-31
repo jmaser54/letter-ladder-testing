@@ -48,6 +48,16 @@ module.exports = run('Past leaderboards, all days', [
     const { ctx, page } = await open(browser, base, big(9));
     assertEqual(await page.evaluate(() => __FAKE_FB_READS.filter(r => r === 'query:leaderboardEntries').length), 42, 'queries'); await ctx.close();
   }],
+  ['years of days on a slow connection: a link to the first day gets there, a few days at a time, with nothing missing', async ({ browser, base }) => {
+    const NOW2 = new Date('2028-07-27T12:00:00-04:00'), all = []; for(let t = Date.parse('2028-07-26'); t >= Date.parse(LAUNCH); t -= 864e5) all.push(new Date(t).toISOString().slice(0, 10));
+    const docs = big(2, all), { ctx, page } = await newPage(browser, { fake: { user: null, docs, readDelayMs: 150 }, now: NOW2 });
+    await page.addInitScript(() => { window.__most = 0; let last = 0; Object.defineProperty(window, '__FAKE_FB_READS', { configurable: true, set(v){ this.__r = v; v.push = function(x){ // reads asked for within one wait
+      const now = performance.now(); if(now - last > 60) window.__burst = 0; last = now; window.__burst++; window.__most = Math.max(window.__most, window.__burst); return Array.prototype.push.call(this, x); }; }, get(){ return this.__r; } }); });
+    await page.goto(base + '/past-leaderboards.html#day-' + LAUNCH); await page.waitForFunction(() => document.querySelector('#older-message') && !document.querySelector('#show-older-btn:disabled') && document.querySelector('.day-card'), null, { timeout: 60000 });
+    assertEqual((await board(page)), all.map(d => [d, winners(docs, d)]).filter(([, w]) => w.length), 'all ' + all.length + ' days');
+    const most = await page.evaluate(() => window.__most); assertEqual(most > 0 && most <= 84, true, `never more than 28 days asked for at once (${most} reads)`);
+    await ctx.close();
+  }],
   ['equal times: same order here as on that day\'s own Leaderboard page', async ({ browser, base }) => {
     const docs = Object.fromEntries(['zed', 'ann', 'moe', 'bob', 'eve'].map(u => entry(u, '2026-12-28', 'easy', { timeMs: 30000 })));
     const a = await open(browser, base, docs), b = await open(browser, base, docs, { url: '/leaderboard.html', now: new Date('2026-12-28T12:00:00-05:00') });
