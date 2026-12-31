@@ -92,6 +92,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   const contentEl = document.getElementById('delete-content');
 
+  // OFF on this test site: it uses the same accounts as letterladder.io, so a
+  // deletion here would delete a real player's account. One switch for every
+  // address the page is opened from; it never depends on where it is running.
+  const DELETION_ON = false;
+
   // Deleting an account, in an order that can stop anywhere and be run again:
   //  1. Firebase checks the password. Nothing is touched before that; it also
   //     makes the sign-in recent, which step 4 needs.
@@ -134,6 +139,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   }
 
   async function deleteEverything(user, password){
+    if(!DELETION_ON) throw new Error('account deletion is switched off');
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
     await hideEntries(user);
 
@@ -295,6 +301,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     if(busy) return; // the deletion itself signs the player out
     if(!user || user.isAnonymous){
       contentEl.innerHTML = `<div class="empty-state">You're not signed into an account.</div>`;
+      return;
+    }
+    if(!DELETION_ON){
+      contentEl.innerHTML = `<div class="empty-state">Account deletion is switched off on this test site. Nothing has been deleted.</div>`;
       return;
     }
     if(await isUnfinished(user)) renderConfirm(user); else renderInitial(user);

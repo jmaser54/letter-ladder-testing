@@ -1,7 +1,17 @@
 // Deleting an account (delete-account.html): the password is checked by Firebase
 // before anything is touched; private data, the sign-in and this device's copies
 // all go; and wherever it stops, the player can log in as before or finish it.
-const { newPage, run, assertEqual } = require('./helpers/harness');
+const { newPage: plainPage, run, assertEqual } = require('./helpers/harness');
+// Deletion is switched off as shipped (the last tests check that); the others turn it on, for the test browser only.
+async function newPage(browser, options){
+  const r = await plainPage(browser, options);
+  await r.ctx.route(/\/delete-account\.html/, async route => {
+    const res = await route.fetch(), body = await res.text(), on = body.replace('const DELETION_ON = false;', 'const DELETION_ON = true;');
+    if(on === body) throw new Error('the switch is missing');
+    await route.fulfill({ response: res, body: on });
+  });
+  return r;
+}
 
 const DAY = '2026-12-21', NOW = new Date(DAY + 'T12:00:00-05:00'), PW = 'made-up-pass-1';
 const PAT = { uid: 'pat', email: 'pat@players.letterladder.io', isAnonymous: false };
@@ -196,6 +206,14 @@ module.exports = run('Delete account', [
   ['the page says, before the password is typed, what is kept', async ({ browser, base }) => {
     const { ctx, page } = await open(browser, base); await page.click('#delete-account-btn'); const t = await page.innerText('#delete-content');
     assertEqual([/past results, including your username, is kept/.test(t), await page.getAttribute('#delete-content a', 'href')], [true, 'privacy.html'], 'says so'); await ctx.close();
+  }],
+  ['as shipped, nothing can be deleted: no button, no password box, and nothing is read, written or removed', async ({ browser, base }) => {
+    for(const mobile of [false, 'iPhone 13']) for(const pending of [false, true]){
+      const { ctx, page } = await plainPage(browser, { mobile, now: NOW, localStorage: { ...DEVICE, ...(pending ? { 'letterladder:deletionPending': 'pat' } : {}) }, fake: { user: PAT, accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: { ...everything } } });
+      await page.goto(base + '/delete-account.html'); await page.waitForSelector('.empty-state:not(:has-text("Loading"))'); await page.waitForTimeout(300); const s = await state(page);
+      assertEqual([await page.innerText('#delete-content'), await page.$$eval('#delete-content button, #delete-content input, #delete-content form', l => l.length)], ['Account deletion is switched off on this test site. Nothing has been deleted.', 0], 'says so, nothing to press');
+      assertEqual([sorted(s.docs), s.accounts, s.user, s.steps, await page.evaluate(() => [window.__FAKE_FB_WRITES || [], window.__FAKE_FB_READS || []])], [sorted(everything), ['pat'], 'pat', [], [[], []]], 'untouched'); await ctx.close();
+    }
   }],
   ['guests and signed-out visitors are told there is no account', async ({ browser, base }) => {
     for(const user of [null, { uid: 'anon1', isAnonymous: true }]){ const { ctx, page } = await open(browser, base, {}, { user }); assertEqual(await page.innerText('#delete-content'), "You're not signed into an account.", 'message'); await ctx.close(); }
