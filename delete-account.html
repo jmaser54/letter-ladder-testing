@@ -40,6 +40,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(245,239,224,0.15);
     background: rgba(245,239,224,0.06); color: var(--ink); font-size: 0.95rem;
   }
+  .link-btn{ background:none; border:0; padding:10px 0 0; color: var(--ink-dim); font: inherit; font-size:0.85rem; text-decoration:underline; cursor:pointer; }
   .form-message{ font-size: 0.85rem; margin-bottom: 14px; min-height: 1.1em; }
   .form-message.is-error{ color: #D9705F; }
 
@@ -74,7 +75,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import { getAuth, onAuthStateChanged, deleteUser, reauthenticateWithCredential, EmailAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { getAuth, onAuthStateChanged, deleteUser, reauthenticateWithCredential, EmailAuthProvider, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
   import { isSyntheticEmail } from "./email-crypto.js?v=7";
   import { getFirestore, doc, getDocFromServer, collection, query, where, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -112,13 +113,18 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   // From step 3 until the end this device keeps a note (PENDING_KEY), and the
   // home and game pages bring the player back here. On other devices the marker
   // does that (email-crypto.js signInPlayer, game.html Step 1).
+  // Coming back, steps 3 to 5 go on by themselves: the password was given when
+  // the marker was set. Firebase removes a login only within minutes of the
+  // password, so later that one step asks for it again. Forgotten by then: a
+  // reset email, or for a login without an email the site owner removes it. The
+  // marker is the proof that the player asked, so a request alone does nothing.
   //
   // Scores and hidden entries stay, private to the deleted account's ID, with the
   // username on them: the rules let nobody remove or change one.
   const PENDING_KEY = 'letterladder:deletionPending';
   const LAUNCH_DAY = '2026-07-27'; // game.html LAUNCH_DATE_KEY
   const MARKER = { deleted: true, leaderboardVisible: false };
-  const GONE = ['auth/user-token-expired', 'auth/user-not-found', 'auth/invalid-user-token'];
+  const GONE = ['auth/user-token-expired', 'auth/user-not-found', 'auth/invalid-user-token', 'auth/invalid-refresh-token'];
   const BATCH = 450; // Firestore takes at most 500 writes at once
 
   // Firestore holds writes back while offline instead of failing them.
@@ -137,19 +143,32 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   async function deleteEverything(user, password){
     if(!DELETION_ON) throw new Error('account deletion is switched off');
     // Also picks up an email changed on another device: the password is checked against it.
-    try{ await user.reload(); }
-    catch(e){ throw GONE.includes(e && e.code) ? Object.assign(new Error('session ended'), { code: 'session-ended' }) : e; }
+    await checkSession(user);
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
     const player = await getDocFromServer(doc(db, 'players', user.uid));
-    await hideEntries(user);
+    if(!(player.exists() && player.data().deleted)) await hideEntries(user);
+    await finishDeletion(user, player.exists() && player.data().username);
+  }
 
+  // Firebase gives the same answer for a login that is gone and a session that
+  // has ended (password changed elsewhere), so that is never taken for finished.
+  async function checkSession(user){
+    try{ await user.reload(); await user.getIdToken(true); }
+    catch(e){ throw GONE.includes(e && e.code) ? Object.assign(new Error('session ended'), { code: 'session-ended' }) : e; }
+  }
+
+  // Steps 3 to 5, for an account whose deletion the player has confirmed.
+  async function finishDeletion(user, username){
+    if(!DELETION_ON) throw new Error('account deletion is switched off');
     localStorage.setItem(PENDING_KEY, user.uid);
+    onlyLoginLeft = false;
     for(let pass = 1; ; pass++){
       await removePrivate(user);
       if(await nothingLeft(user)) break;
       if(pass === 3) throw new Error('private data keeps coming back');
     }
-    clearDevice(user.uid, player.exists() && player.data().username); // before the last step: the tab may be closed during it
+    onlyLoginLeft = true;
+    clearDevice(user.uid, username); // before the last step: the tab may be closed during it
     await removeSignIn(user);
     // Never left signed in here as an account that is gone: the game would write to it.
     if(auth.currentUser) await signOut(auth);
@@ -222,10 +241,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   // While the username record is there the account still works and there is
   // nothing to finish. (A record that is simply missing counts only if this
-  // device was deleting the account.)
+  // device was deleting the account.) 'marked' = the server has the marker: only
+  // then does it go on without the password; this device's note is not enough.
   async function isUnfinished(user){
     const noted = localStorage.getItem(PENDING_KEY) === user.uid;
-    const unfinished = await getDocFromServer(doc(db, 'players', user.uid)).then(snap => snap.exists() ? !!snap.data().deleted : noted, () => noted);
+    const unfinished = await getDocFromServer(doc(db, 'players', user.uid)).then(snap => snap.exists() ? snap.data().deleted === true && 'marked' : noted, () => noted);
     if(unfinished) localStorage.setItem(PENDING_KEY, user.uid);
     else if(noted) localStorage.removeItem(PENDING_KEY);
     return unfinished;
@@ -234,14 +254,44 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   function messageFor(error, uid){
     const code = error && error.code;
     if(code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/missing-password') return localStorage.getItem(PENDING_KEY) === uid ? 'Incorrect password.' : 'Incorrect password. Nothing was deleted.';
-    if(code === 'session-ended') return 'Your sign-in here has ended. Please log in again, then come back to this page.';
+    if(code === 'session-ended') return 'Your sign-in here has ended. Please log in again, then come back to this page.'; // (an unfinished deletion comes back by itself)
     if(code === 'auth/too-many-requests') return 'Too many attempts - please wait a moment and try again.';
     if(localStorage.getItem(PENDING_KEY) === uid) return "We couldn't finish deleting your account. Check your connection and try again.";
     return 'Something went wrong and your account was not deleted. Please try again.';
   }
 
-  let busy = false;
+  let busy = false, onlyLoginLeft = false;
   window.addEventListener('beforeunload', e => { if(busy) e.preventDefault(); });
+
+  // For a deletion already confirmed. Neither way deletes anything for somebody
+  // who can't open the player's email, or who only asks.
+  async function forgot(user){
+    const el = document.getElementById('delete-message');
+    el.className = 'form-message';
+    if(isSyntheticEmail(user.email)){
+      el.innerHTML = 'Your account has no email, so we can\'t send a reset link. <a href="contact.html">Contact us</a> with this code and we\'ll remove the login for you: <strong id="delete-code"></strong>';
+      document.getElementById('delete-code').textContent = user.uid;
+      return;
+    }
+    try{
+      await sendPasswordResetEmail(auth, user.email, { url: 'https://letterladder.io/', handleCodeInApp: false });
+      el.textContent = 'We\'ve sent you a reset link. Choose a new password, then log in with your email address and you\'ll come back here to finish.';
+    }catch(e){ el.classList.add('is-error'); el.textContent = 'Something went wrong. Please try again.'; }
+  }
+
+  // Some of the oldest results carry a name but no account ID, so nobody can
+  // tell whose they are, and the rules let no player change them.
+  async function showUnlinked(user){
+    try{
+      const player = await getDocFromServer(doc(db, 'players', user.uid)), name = player.exists() && player.data().username;
+      if(!name) return;
+      const { docs } = await getDocs(query(collection(db, 'leaderboardEntries'), where('visible', '==', true), where('displayName', '==', name), where('uid', '==', null)));
+      const el = document.getElementById('delete-unlinked');
+      if(!docs.length || !el) return;
+      el.className = 'warning-text';
+      el.innerHTML = `${docs.length} older leaderboard ${docs.length === 1 ? 'result' : 'results'} under this username ${docs.length === 1 ? 'isn\'t' : 'aren\'t'} linked to any account, so this won't remove ${docs.length === 1 ? 'it' : 'them'}. If ${docs.length === 1 ? 'it\'s' : 'they\'re'} yours, please <a href="contact.html">contact us</a>.`;
+    }catch(e){ console.error('Older results could not be checked:', e && e.code); }
+  }
 
   function renderInitial(user){
     contentEl.innerHTML = `
@@ -258,16 +308,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     contentEl.innerHTML = `
       <form class="delete-card" id="delete-form">
         <div class="warning-text">${unfinished
-          ? `Your account is only partly deleted. Enter your password to finish.${isSyntheticEmail(user.email) ? '' : ' (If you log out first, log back in with your email address to finish it.)'}`
+          ? `${onlyLoginLeft ? 'Only your login is left to delete.' : 'Your account is only partly deleted.'} Enter your password to finish.${isSyntheticEmail(user.email) ? '' : ' (If you log out first, log back in with your email address to finish it.)'}`
           : 'Are you sure? This permanently deletes your login, email, stats and saved progress, and takes your results off the leaderboards. A private record of past results, including your username, is kept (see our <a href="privacy.html">Privacy Policy</a>). Enter your password to confirm.'}</div>
+        <div id="delete-unlinked"></div>
         <input type="password" class="form-field" id="delete-password" placeholder="Password" aria-label="Password" autocomplete="current-password">
         <div class="form-message" id="delete-message" role="alert"></div>
         <div class="confirm-actions">
           <button type="submit" class="btn-danger" id="confirm-yes-btn">${unfinished ? 'Finish' : 'Yes'}</button>
           <button type="button" class="btn-ghost" id="confirm-no-btn">${unfinished ? 'Log out' : 'No'}</button>
         </div>
+        ${unfinished ? '<button type="button" class="link-btn" id="delete-forgot">Forgot your password?</button>' : ''}
       </form>
     `;
+    if(!unfinished) showUnlinked(user);
+    document.getElementById('delete-forgot')?.addEventListener('click', () => forgot(user));
     const yesBtn = document.getElementById('confirm-yes-btn'), noBtn = document.getElementById('confirm-no-btn');
     const field = document.getElementById('delete-password'), messageEl = document.getElementById('delete-message');
     noBtn.addEventListener('click', async () => {
@@ -283,30 +337,43 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       messageEl.className = 'form-message'; messageEl.textContent = '';
       const fail = text => { messageEl.classList.add('is-error'); messageEl.textContent = text; };
       if(!field.value){ fail('Enter your password.'); field.focus(); return; }
-      busy = true;
       for(const el of [yesBtn, noBtn, field]) el.disabled = true;
       yesBtn.textContent = 'Deleting…';
-      try{
-        await deleteEverything(user, field.value);
-        busy = false;
-        window.location.href = 'game.html';
-      }catch(err){
-        busy = false;
-        console.error('Account deletion stopped:', err && err.code, err && err.message);
-        // Lets the game page's daily check show the entries again straight away.
-        localStorage.removeItem(`letterladder:leaderboardRepairChecked:${user.uid}`);
-        // (After a time-out the write may still go through, so the note stays for now.)
-        if(!err || err.code !== 'timeout') await isUnfinished(user);
-        renderConfirm(user);
-        const el = document.getElementById('delete-message');
-        el.classList.add('is-error'); el.textContent = messageFor(err, user.uid);
-      }
+      await attempt(user, () => deleteEverything(user, field.value));
     });
+  }
+
+  async function attempt(user, work, resuming = false){
+    busy = true;
+    try{
+      await work();
+      busy = false;
+      window.location.href = 'game.html';
+    }catch(err){
+      busy = false;
+      const code = err && err.code;
+      console.error('Account deletion stopped:', code, err && err.message);
+      if(resuming && code === 'session-ended'){ // the note would only lead back here; logging in does that too
+        localStorage.removeItem(PENDING_KEY); localStorage.removeItem('letterladder:accountUsername');
+        await signOut(auth);
+        contentEl.innerHTML = `<div class="empty-state">Your sign-in here has ended. If your account isn't fully deleted yet, <a href="index.html">log in again</a> to finish.</div>`;
+        return;
+      }
+      // Lets the game page's daily check show the entries again straight away.
+      localStorage.removeItem(`letterladder:leaderboardRepairChecked:${user.uid}`);
+      // (After a time-out the write may still go through, so the note stays for now.)
+      if(code !== 'timeout') await isUnfinished(user);
+      renderConfirm(user);
+      if(resuming && code === 'auth/requires-recent-login') return; // expected: the page now asks for the password
+      const el = document.getElementById('delete-message');
+      el.classList.add('is-error'); el.textContent = messageFor(err, user.uid);
+    }
   }
 
   onAuthStateChanged(auth, async (user) => {
     if(busy) return; // the deletion itself signs the player out
     if(!user || user.isAnonymous){
+      localStorage.removeItem(PENDING_KEY); // the marker is what brings an unfinished deletion back
       contentEl.innerHTML = `<div class="empty-state">You're not signed into an account.</div>`;
       return;
     }
@@ -314,7 +381,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       contentEl.innerHTML = `<div class="empty-state">Account deletion is switched off on this test site. This page can't delete anything.</div>`;
       return;
     }
-    if(await isUnfinished(user)) renderConfirm(user); else renderInitial(user);
+    const unfinished = await isUnfinished(user);
+    if(!unfinished) return renderInitial(user);
+    if(unfinished !== 'marked') return renderConfirm(user);
+    contentEl.innerHTML = `<div class="empty-state">Finishing deleting your account…</div>`;
+    attempt(user, async () => { await checkSession(user); await finishDeletion(user, null); }, true);
   });
 </script>
 </body>

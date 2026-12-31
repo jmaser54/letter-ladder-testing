@@ -135,16 +135,16 @@ module.exports = run('Delete account', [
   }],
   ['connection lost at the last step, tab closed: home and game bring the player back to finish', async ({ browser, base }) => {
     for(const pg of ['index', 'game']){
-      const { ctx, page } = await open(browser, base, { deleteUserErrors: Array(3).fill('auth/network-request-failed') });
+      const { ctx, page } = await open(browser, base, { deleteUserErrors: [...Array(3).fill('auth/network-request-failed'), 'auth/requires-recent-login'] });
       assertEqual(await submit(page), "We couldn't finish deleting your account. Check your connection and try again.", 'message');
       await page.goto(`${base}/${pg}.html`); await page.waitForURL(/delete-account/, { timeout: 15000 }); await page.waitForSelector('#delete-password');
-      const s = await state(page); assertEqual([Object.keys(pick(s.docs, 'pat')).sort(), await page.innerText('.warning-text')], [Object.keys({ ...KEPT, ...BOARD, ...MARKER }).sort(), 'Your account is only partly deleted. Enter your password to finish.'], `${pg}: not built again`);
+      const s = await state(page); assertEqual([Object.keys(pick(s.docs, 'pat')).sort(), await page.innerText('.warning-text')], [Object.keys({ ...KEPT, ...BOARD, ...MARKER }).sort(), 'Only your login is left to delete. Enter your password to finish.'], `${pg}: not built again`);
       await submit(page, 'nope'); assertEqual((await state(page)).accounts, ['pat', 'rob'], 'wrong password still refused');
       assertEqual(await submit(page), 'done', `${pg}: finished`); await assertGone(page, pg); await ctx.close();
     }
   }],
   ['an unfinished deletion never traps anyone: log out works, and another player can log in', async ({ browser, base }) => {
-    const { ctx, page } = await open(browser, base, { deleteUserErrors: Array(3).fill('auth/network-request-failed') }); await submit(page);
+    const { ctx, page } = await open(browser, base, { deleteUserErrors: [...Array(3).fill('auth/network-request-failed'), 'auth/requires-recent-login'] }); await submit(page);
     await page.click('#confirm-no-btn'); await page.waitForURL(/index/); await page.waitForTimeout(400);
     assertEqual([(await state(page)).user, page.url().includes('index')], [null, true], 'logged out');
     await page.goto(base + '/game.html'); await page.waitForFunction(() => accountScopeReady === true); assertEqual(page.url().includes('game'), true, 'guest can play'); await ctx.close();
@@ -189,22 +189,56 @@ module.exports = run('Delete account', [
       await ctx.close();
     }
   }],
-  ['cut short, then logged out: logging in again, here or on another device, leads back to finish it', async ({ browser, base }) => {
+  ['cut short, then logged out: logging in again, here or on another device, finishes it', async ({ browser, base }) => {
     for(const email of ['pat@example.com', PAT.email]) for(const pg of ['index', 'game']){
-      const user = { ...PAT, email }; const { ctx, page } = await open(browser, base, { accounts: [{ uid: 'pat', email, password: PW }, { uid: 'rob', email: 'rob@example.com', password: PW }], deleteUserErrors: Array(3).fill('auth/network-request-failed') }, { user });
+      const user = { ...PAT, email }; const { ctx, page } = await open(browser, base, { accounts: [{ uid: 'pat', email, password: PW }, { uid: 'rob', email: 'rob@example.com', password: PW }], deleteUserErrors: [...Array(3).fill('auth/network-request-failed'), 'auth/requires-recent-login'] }, { user });
       await submit(page); assertEqual(/log back in with your email address/.test(await page.innerText('.warning-text')), email !== PAT.email, 'told how to come back');
       const c = await state(page); await ctx.close();
       const o = await newPage(browser, { now: NOW, localStorage: OTHERS, fake: { user: null, accounts: [{ uid: 'pat', email, password: PW }], docs: c.docs } }), p = o.page;
       const F = pg === 'index' ? ['#auth-username', '#auth-password', '#auth-submit'] : ['#acct-username-field', '#acct-password-field', '#acct-submit-btn'];
       await p.goto(`${base}/${pg}.html`); await p.waitForSelector('#account-icon-btn'); await p.waitForTimeout(400); await p.click('#account-icon-btn'); await p.click('.account-dropdown a:has-text("Log in")');
-      await p.fill(F[0], email === PAT.email ? 'Pat' : email); await p.fill(F[1], PW); await p.click(F[2]); await p.waitForURL(/delete-account/, { timeout: 8000 }); await p.waitForSelector('#delete-password');
-      assertEqual([await submit(p), (await state(p)).accounts, (await state(p)).docs['players/pat']], ['done', [], MARKER['players/pat']], `${pg} ${email}: finished`); await o.ctx.close();
+      await p.fill(F[0], email === PAT.email ? 'Pat' : email); await p.fill(F[1], PW); await p.click(F[2]); await p.waitForFunction(() => sessionStorage.getItem('__fake_steps'), null, { timeout: 10000 }); await p.waitForURL(/game\.html/);
+      assertEqual(['done', (await state(p)).accounts, (await state(p)).docs['players/pat']], ['done', [], MARKER['players/pat']], `${pg} ${email}: finished`); await o.ctx.close();
     }
   }],
-  ['cut short: a device already logged in is brought to finish it instead of building the account again', async ({ browser, base }) => {
-    const o = await newPage(browser, { now: NOW, localStorage: { ...OTHERS, ...DEVICE }, fake: { user: PAT, accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: { ...KEPT, ...hidden(BOARD), ...MARKER } } });
-    await o.page.goto(base + '/game.html'); await o.page.waitForURL(/delete-account/, { timeout: 8000 }); await o.page.waitForSelector('#delete-password');
-    assertEqual([(await o.page.innerText('.warning-text')).startsWith('Your account is only partly deleted'), await submit(o.page)], [true, 'done'], 'finished'); await o.ctx.close();
+  ['cut short: coming back finishes it without the password while Firebase still allows it; later only the login asks for it', async ({ browser, base }) => {
+    const half = { ...KEPT, ...hidden(BOARD), ...MARKER, 'playerStats/pat': { a: 1 }, 'playerRecovery/pat': { recoveryEmail: 'pat@example.com' } };
+    for(const recent of [true, false]){
+      const o = await newPage(browser, { now: NOW, localStorage: { ...OTHERS, ...DEVICE }, fake: { user: PAT, accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: half, deleteUserErrors: recent ? [] : ['auth/requires-recent-login'] } });
+      if(recent){ await o.page.goto(base + '/game.html'); await o.page.waitForFunction(() => sessionStorage.getItem('__fake_steps'), null, { timeout: 8000 }); await o.page.waitForURL(/game\.html/); }
+      else { await o.page.goto(base + '/game.html'); await o.page.waitForURL(/delete-account/, { timeout: 8000 }); await o.page.waitForSelector('#delete-password');
+        assertEqual([await o.page.innerText('.warning-text'), await o.page.innerText('#delete-message'), Object.keys((await state(o.page)).docs).filter(k => /Stats|Recovery/.test(k)), (await state(o.page)).accounts], ['Only your login is left to delete. Enter your password to finish.', '', [], ['pat']], 'the private data is gone already');
+        assertEqual(await submit(o.page), 'done', 'finished'); }
+      assertEqual((await state(o.page)).accounts, [], `login gone (${recent})`); await o.ctx.close();
+    }
+  }],
+  ['without the marker on the server nothing goes on by itself, whatever this device remembers', async ({ browser, base }) => {
+    for(const [docs, failReadPaths, want] of [[everything, {}, '#delete-account-btn'], [everything, { 'players/pat': 9 }, '#delete-password'], [{ ...KEPT, ...BOARD }, {}, '#delete-password']]){
+      const { ctx, page } = await newPage(browser, { now: NOW, localStorage: { ...DEVICE, 'letterladder:deletionPending': 'pat' }, fake: { user: PAT, accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: { ...docs }, failReadPaths } });
+      await page.goto(base + '/delete-account.html'); await page.waitForSelector(want, { timeout: 8000 }); await page.waitForTimeout(400); const s = await state(page);
+      assertEqual([sorted(s.docs), s.accounts, s.steps], [sorted(docs), ['pat'], []], 'untouched'); await ctx.close();
+    }
+  }],
+  ['resuming with a session that has ended is never taken for finished', async ({ browser, base }) => {
+    const { ctx, page } = await newPage(browser, { now: NOW, localStorage: { ...DEVICE, 'letterladder:deletionPending': 'pat' }, fake: { user: PAT, reloadError: 'auth/user-token-expired', accounts: [{ uid: 'pat', email: PAT.email, password: PW }], docs: { ...KEPT, ...MARKER } } });
+    await page.goto(base + '/delete-account.html'); await page.waitForSelector('#delete-content a[href="index.html"]'); const s = await state(page);
+    assertEqual([/has ended/.test(await page.innerText('#delete-content')), s.accounts, s.user, s.local['letterladder:deletionPending']], [true, ['pat'], null, undefined], 'told to log in, not trapped'); await ctx.close();
+  }],
+  ['password forgotten half way: a reset email for a real address; a code for the site owner otherwise; neither deletes anything', async ({ browser, base }) => {
+    for(const email of ['pat@example.com', PAT.email]){
+      const { ctx, page } = await newPage(browser, { now: NOW, localStorage: DEVICE, fake: { user: { ...PAT, email }, accounts: [{ uid: 'pat', email, password: PW }], docs: { ...MARKER }, deleteUserErrors: ['auth/requires-recent-login'] } });
+      await page.goto(base + '/delete-account.html'); await page.click('#delete-forgot'); await page.waitForFunction(() => document.getElementById('delete-message').textContent);
+      const sent = await page.evaluate(() => JSON.parse(sessionStorage.getItem('__fake_resets') || '[]')), t = await page.innerText('#delete-message');
+      assertEqual([sent, email === PAT.email ? /code.*: pat$/.test(t) : /reset link/.test(t), t.includes('@'), (await state(page)).accounts], [email === PAT.email ? [] : [email], true, false, ['pat']], email); await ctx.close();
+    }
+    const { ctx, page } = await open(browser, base); await page.click('#delete-account-btn'); assertEqual(await page.$('#delete-forgot'), null, 'not offered before the deletion is confirmed'); await ctx.close();
+  }],
+  ['older results under the name but linked to no account: said before the password, and left alone', async ({ browser, base }) => {
+    const loose = { 'leaderboardEntries/x1': { ...entry('2026-09-07'), uid: null, isGuest: true }, 'leaderboardEntries/x2': { ...entry('2026-09-08'), uid: null, isGuest: true }, 'leaderboardEntries/x3': { ...entry('2026-09-08'), uid: null, displayName: 'Rob' } };
+    const { ctx, page } = await open(browser, base, {}, { docs: loose }); await page.click('#delete-account-btn'); await page.waitForSelector('#delete-unlinked a');
+    assertEqual(/^2 older leaderboard results under this username aren't linked to any account/.test(await page.innerText('#delete-unlinked')), true, 'said'); assertEqual(await submit(page), 'done', 'done');
+    assertEqual(Object.entries((await state(page)).docs).filter(([k]) => /\/x\d/.test(k)), Object.entries(loose), 'untouched'); await ctx.close();
+    const o = await open(browser, base); await o.page.click('#delete-account-btn'); await o.page.waitForTimeout(300); assertEqual(await o.page.innerText('#delete-unlinked'), '', 'nothing to say otherwise'); await o.ctx.close();
   }],
   ['a device whose clock is wrong still removes every day, and every copy on it', async ({ browser, base }) => {
     const { ctx, page } = await newPage(browser, { now: new Date('2026-08-02T12:00:00-04:00'), localStorage: { ...OTHERS, 'letterladder:Pat:stats': '{}', 'letterladder:Pat:ownerUid': 'pat' },
