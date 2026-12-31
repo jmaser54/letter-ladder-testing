@@ -1,12 +1,18 @@
 // Every account record format can log in, on both pages, through the real login
-// form. Signing in takes a readable real email out of the public record once an
-// encrypted copy that opens is saved, and changes nothing else. (Both sites have read
-// encrypted copies since Live's 91a7583; before that, removing the readable one locked
-// players out of Live.) Made-up accounts and the in-browser fake Firebase only.
+// form. As shipped, a login never takes a readable email out of a record, whatever
+// address the page is opened at. The cases that say so (convert) switch that on in
+// the served file, to test it for when it is wanted: then a readable real email goes
+// once an encrypted copy that opens is saved, and nothing else changes.
+// Made-up accounts and the in-browser fake Firebase only.
 const fs = require('fs'), path = require('path');
 const { newPage, run, assertEqual } = require('./helpers/harness');
 const PW = 'made-up-pass-1', REAL = 'pat.example@example.com', PAGES = ['index', 'game'];
 const FORM = { index: ['#auth-username', '#auth-password', '#auth-submit', '#auth-error'], game: ['#acct-username-field', '#acct-password-field', '#acct-submit-btn', '#acct-form-error'] };
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'email-crypto.js'), 'utf8'), SWITCH = 'const CONVERT_OLD_RECORDS = false;';
+async function convert(ctx){
+  if(SOURCE.split(SWITCH).length !== 2) throw new Error('the switch is missing');
+  await ctx.route('**/email-crypto.js*', r => r.fulfill({ contentType: 'text/javascript', body: SOURCE.replace(SWITCH, SWITCH.replace('false', 'true')) }));
+}
 const crypto_ = import('data:text/javascript;base64,' + fs.readFileSync(path.join(__dirname, '..', 'email-crypto.js')).toString('base64'));
 const enc = async (email = REAL, pw = PW, uid = 'pat') => (await crypto_).encryptEmail(email, pw, uid);
 const record = (fields, name = 'Pat') => ({ username: name, usernameLower: name.toLowerCase(), createdAt: 1788844940627, leaderboardVisible: true, ...fields });
@@ -14,6 +20,7 @@ const acct = (email = REAL, uid = 'pat', password = PW) => ({ uid, email, passwo
 
 async function open(browser, base, pg, { accounts, docs = {}, user = null, name, fake = {} }){
   const { ctx, page } = await newPage(browser, { fake: { user, accounts, docs, ...fake }, localStorage: name ? { 'letterladder:accountUsername': name } : {} });
+  await convert(ctx);
   await page.addInitScript(() => { // remember writes across page loads
     const log = w => sessionStorage.setItem('t_writes', JSON.stringify([...JSON.parse(sessionStorage.getItem('t_writes') || '[]'), w.path]));
     const list = window.__FAKE_FB_WRITES = []; list.push = w => { log(w); return Array.prototype.push.call(list, w); };
@@ -171,13 +178,16 @@ module.exports = run('Account record formats', [
       const r = await login(page, pg, 'Pat', PW); assertEqual([r.uid, r.name, r.players['players/pat']], ['pat', 'Pat', docs['players/pat']], `${pg}, ${fault}`); await ctx.close();
     }
   }],
-  ['the test site shares the live records, so it leaves readable emails alone (its login still works)', async ({ browser, base }) => {
-    const docs = { 'players/pat': record({ authEmail: REAL }) }, host = 'https://jmaser54.github.io';
-    for(const pg of PAGES){
-      const { ctx, page } = await newPage(browser, { fake: { user: null, accounts: [acct()], docs } });
-      await ctx.route(host + '/**', async r => { const res = await fetch(base + new URL(r.request().url()).pathname.replace('/letter-ladder-testing', '')); r.fulfill({ status: res.status, contentType: res.headers.get('content-type') || undefined, body: Buffer.from(await res.arrayBuffer()) }); });
-      await page.goto(`${host}/letter-ladder-testing/${pg}.html`); await page.waitForSelector('#account-icon-btn'); if(pg === 'game') await page.waitForFunction(() => window.LetterLadderAuth && accountScopeReady === true);
-      const r = await login(page, pg, 'Pat', PW); assertEqual([r.uid, r.players], ['pat', docs], pg); await ctx.close();
+  ['as shipped, no login, reload or profile change takes a readable email out, at any address', async ({ browser, base }) => {
+    const bare = { 'players/pat': record({ authEmail: REAL, recoveryEmail: REAL }) }, own = v => ['authEmail', 'recoveryEmail'].map(k => v['players/pat'][k]);
+    for(const host of ['https://jmaser54.github.io', 'https://jmaser54.github.io.', 'https://letterladder.io', 'https://www.letterladder.io', 'https://somewhere.example']) for(const pg of PAGES){
+      const { ctx, page } = await newPage(browser, { fake: { user: null, accounts: [acct()], docs: bare } });
+      await ctx.route(u => u.origin === host, async r => { const res = await fetch(base + new URL(r.request().url()).pathname); r.fulfill({ status: res.status, contentType: res.headers.get('content-type') || undefined, body: Buffer.from(await res.arrayBuffer()) }); });
+      const go = async p => { await page.goto(`${host}/${p}.html`); await page.waitForSelector(p === 'profile' ? '#update-account-btn' : '#account-icon-btn'); if(p === 'game') await page.waitForFunction(() => window.LetterLadderAuth && accountScopeReady === true); };
+      await go(pg); const r = await login(page, pg, 'Pat', PW); assertEqual([r.uid, r.players], ['pat', bare], `${host} ${pg}: login`);
+      for(const p of ['index', 'game', 'stats', 'leaderboard', 'profile']){ if(p === 'stats' || p === 'leaderboard') await page.goto(`${host}/${p}.html`); else await go(p); await page.waitForTimeout(150); }
+      await page.fill('#new-password-field', 'new-pass-22'); await page.click('#update-account-btn'); await page.waitForFunction(() => document.getElementById('pw-message').textContent); await page.waitForTimeout(900);
+      assertEqual(own((await state(page)).players), [REAL, REAL], `${host} ${pg}: after a password change`); await ctx.close();
     }
   }],
   ['a login whose username record is gone (username-only, made on either page) works from both pages', async ({ browser, base }) => {

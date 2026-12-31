@@ -14,8 +14,7 @@
 //   authEmail     the sign-in address, readable. Only username-only addresses
 //                 belong here (username@players.letterladder.io, or
 //                 @letterladder.user if made on the home page; not personal).
-//                 Older records may still hold a real email, until the player
-//                 next logs in (refreshLoginCopies).
+//                 Older records may still hold a real email.
 //   authEmailEnc  a real email, encrypted as above, once it is the account's
 //                 sign-in address.
 //   pendingEmailEnc  a new real email, encrypted the same way, from when its
@@ -24,8 +23,9 @@
 //   neither       records from before 30 Aug 2026, or rebuilt after going missing.
 //
 // A real email in authEmail (or in recoveryEmail, where records from before
-// 30 Aug 2026 kept it) is readable by anyone who looks the username up. Once an
-// encrypted copy has been saved and shown to open, it is taken out. A site
+// 30 Aug 2026 kept it) is readable by anyone who looks the username up. With
+// CONVERT_OLD_RECORDS on, a login takes it out once an encrypted copy has been
+// saved and shown to open. A site
 // running the version before this one (v4) can still log these players in: its
 // login reads authEmailEnc. A site from before that file existed could not.
 //
@@ -43,9 +43,11 @@
 // Limit: this is only as strong as the password. A weak password can still
 // be guessed offline, one slow PBKDF2 guess at a time.
 
-// The test site shares its account records with the live site, so it doesn't
-// change older ones: that starts with the version players use.
-const KEEPS_OLD_RECORDS = typeof location !== 'undefined' && location.hostname === 'jmaser54.github.io';
+// Taking readable emails out of older records is OFF, on every site and address.
+// All of them share the same account records, so this is a decision to make once,
+// by changing this line: never by where the page is running. While it is off,
+// records change exactly as they did with v4: encrypted copies are only added.
+const CONVERT_OLD_RECORDS = false;
 
 export const ITERATIONS = 600000;
 const SYNTHETIC_DOMAINS = ['@players.letterladder.io', '@letterladder.user'];
@@ -217,7 +219,8 @@ export function showSignupNotice(sent){
 // Keeps the encrypted copies login needs up to date: the account's real address
 // (authEmailEnc), and a new address still waiting for its link to be clicked
 // (pendingEmailEnc). Called whenever the page has just had the player's password:
-// sign-up, login, and password or email changes in Profile. Then takes readable
+// sign-up, login, and password or email changes in Profile. With
+// CONVERT_OLD_RECORDS on, then takes readable
 // real emails out of the record, in the same write as (or after) the copy that
 // replaces them. Writes nothing when the record is already right.
 export async function refreshLoginCopies({ user, password, db, doc, getDoc, setDoc, deleteField }){
@@ -227,7 +230,7 @@ export async function refreshLoginCopies({ user, password, db, doc, getDoc, setD
   if(!player) return 'no players document yet';
   const clean = v => { const e = typeof v === 'string' ? v.trim().toLowerCase() : ''; return looksLikeEmail(e) && !isSyntheticEmail(e) ? e : null; };
   const current = clean(user.email), waiting = clean(recovery && recovery.pendingEmail);
-  const readable = deleteField && !KEEPS_OLD_RECORDS ? ['authEmail', 'recoveryEmail'].filter(k => clean(player[k])) : [];
+  const readable = CONVERT_OLD_RECORDS && deleteField ? ['authEmail', 'recoveryEmail'].filter(k => clean(player[k])) : [];
   const changes = {};
   if(current && (readable.length || current !== clean(player.authEmail)) && await decryptEmail(player.authEmailEnc, password, user.uid) !== current){
     changes.authEmailEnc = await encryptEmail(current, password, user.uid);
