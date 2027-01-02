@@ -120,6 +120,14 @@ module.exports = run('Leaderboard visibility', [
     await solveEasy(r.page);
     assertEqual((await db(r.page))[ENTRY].visible, false, 'entry'); await r.ctx.close();
   }],
+  ['daily check: setting off, last seen on here, and it can\'t be read when the check looks: older hidden results stay hidden, and it looks again next time', async ({ browser, base }) => {
+    const r = await open(browser, base, { docs: { ...playersDoc({ leaderboardVisible: false }), ...OLD }, ls: seenLs('true') });
+    // The page's own first read works; every later one fails.
+    await r.page.addInitScript(p => { let n = 0; window.__FAKE_FB.failReadPaths = { get [p](){ return n++ ? 99 : 0; }, set [p](v){} }; }, `players/${UID}`);
+    await gameReady(r.page, base); await r.page.waitForTimeout(800);
+    assertEqual(r.logs.some(l => /^error: .*daily check failed/.test(l)), true, `the check ran and gave up: ${JSON.stringify(r.logs)}`);
+    assertEqual([(await db(r.page))[OLD_ID].visible, await r.page.evaluate(k => localStorage.getItem(k), CHECKED)], [false, null], 'older result, checked mark'); await r.ctx.close();
+  }],
   ['players doc missing, last seen off here: recreated off, by logging in, by the daily check and by the profile; nothing is shown', async ({ browser, base }) => {
     for(const how of ['daily check', 'profile', 'login']){
       const r = await open(browser, base, { user: how === 'login' ? null : realUser, docs: OLD, ls: how === 'login' ? { ...seenLs('false'), 'letterladder:accountUsername': NAME } : seenLs('false'), accounts: [{ uid: UID, email: realUser.email, password: 'made-up-pass-1' }] });
