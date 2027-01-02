@@ -904,7 +904,12 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   // fields createAccount writes, plus leaderboardVisible: true). The game
   // page and profile.html both use this rule, so the toggle always shows
   // what the next solve will be filed as.
+  // The setting last seen on this device may be out of date, so it is never a
+  // reason to show anything. It counts only when it was "off" and the players
+  // doc has gone missing: then the doc is recreated with the setting off.
   const LB_PREF_KEY = uid => `letterladder:leaderboardVisible:${uid}`;
+  const LB_CHECKED_KEY = uid => `letterladder:leaderboardRepairChecked:${uid}`;
+  const lastSeenOff = uid => { try{ return localStorage.getItem(LB_PREF_KEY(uid)) === 'false'; }catch(e){ return false; } };
   async function ensurePlayerDoc(user, usernameHint){
     if(!user || user.isAnonymous) return { status: 'skipped' };
     const ref = doc(db, 'players', user.uid);
@@ -920,7 +925,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       username,
       usernameLower: normalizeUsername(username),
       createdAt: Number.isFinite(created) ? created : Date.now(),
-      leaderboardVisible: true,
+      leaderboardVisible: !lastSeenOff(user.uid),
     };
     // Synthetic sign-in address only. A real email can't be written here -
     // it's stored encrypted with the password, which this backfill doesn't
@@ -930,10 +935,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     if(isSyntheticEmail(signInEmail)) data.authEmail = signInEmail;
     else console.warn('[account] players doc recreated without its sign-in email (never stored readable)');
     await setDoc(ref, data, { merge: true });
-    console.warn(`[leaderboard] players doc for "${username}" was missing - recreated with leaderboardVisible: true`);
+    console.warn(`[leaderboard] players doc for "${username}" was missing - recreated with leaderboardVisible: ${data.leaderboardVisible}`);
     return { status: 'backfilled', data };
   }
-  // Decides `visible` for a signed-in player's new leaderboard entry.
+  // Decides `visible` for a signed-in player's new leaderboard entry. known:
+  // the setting was really read just now (or there is none).
   async function leaderboardVisibilityFor(user, usernameHint){
     let lastError = null;
     for(let attempt = 0; attempt < 2; attempt++){      // one retry
@@ -942,31 +948,30 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         if(r.status === 'exists'){
           const visible = r.data.leaderboardVisible !== false;
           try{ localStorage.setItem(LB_PREF_KEY(user.uid), String(visible)); }catch(e){}
-          return { visible, reason: visible ? 'players doc read' : 'players doc read - player turned the leaderboard toggle off' };
+          return { visible, known: true, reason: visible ? 'players doc read' : 'players doc read - player turned the leaderboard toggle off' };
         }
         if(r.status === 'backfilled'){
-          try{ localStorage.setItem(LB_PREF_KEY(user.uid), 'true'); }catch(e){}
-          return { visible: true, reason: 'players doc was missing - backfilled' };
+          const visible = r.data.leaderboardVisible;
+          try{ localStorage.setItem(LB_PREF_KEY(user.uid), String(visible)); }catch(e){}
+          return { visible, known: true, reason: 'players doc was missing - backfilled' };
         }
-        return { visible: true, reason: 'players doc missing and could not be backfilled - default visible' };
+        return { visible: !lastSeenOff(user.uid), known: true, reason: 'players doc missing and could not be backfilled' };
       }catch(e){ lastError = e; }
     }
-    // Read failed twice: use the setting last seen on this device (so an
-    // opted-out player stays hidden), otherwise the default - visible.
-    let cached = null;
-    try{ cached = localStorage.getItem(LB_PREF_KEY(user.uid)); }catch(e){}
-    if(cached !== null){
-      console.error(`[leaderboard] players doc read FAILED after retry - entry written visible=${cached} (last known setting on this device)`, lastError);
-      return { visible: cached === 'true', reason: 'read failed after retry - used last known setting' };
-    }
-    console.error('[leaderboard] players doc read FAILED after retry - entry written VISIBLE (default)', lastError);
-    return { visible: true, reason: 'read failed after retry - default visible' };
+    // Read failed twice: hidden, whatever this device saw last (it may have been
+    // changed elsewhere). The daily check runs again on the next visit and shows
+    // the entry if the setting can be read then and isn't off.
+    try{ localStorage.removeItem(LB_CHECKED_KEY(user.uid)); }catch(e){}
+    console.error('[leaderboard] players doc read FAILED after retry - hidden until the setting can be read', lastError);
+    return { visible: false, known: false, reason: 'read failed after retry - hidden until the setting can be read' };
   }
   // Once a day per account: republish any hidden entries of a player who
-  // never opted out (repairs entries filed hidden by the old default).
+  // never opted out (repairs entries filed hidden by the old default, or while
+  // the setting couldn't be read). Throws if the setting can't be read now.
   async function repairHiddenEntries(user, usernameHint){
     if(!user || user.isAnonymous) return null;
     const pref = await leaderboardVisibilityFor(user, usernameHint);
+    if(!pref.known) throw new Error('the leaderboard setting could not be read');
     if(!pref.visible) return { republished: 0, reason: 'player opted out' };
     const snap = await getDocs(query(collection(db, 'leaderboardEntries'), where('uid', '==', user.uid), where('visible', '==', false)));
     const hidden = snap.docs;
@@ -2458,7 +2463,7 @@ async function submitCurrentScore(tier, displayName, forceIfElapsed = false, day
       if(!isGuest){
         // Signed-in player: visible unless they turned the profile toggle
         // off. Missing players doc → recreated first; read failure → retry,
-        // then last known setting, then visible (logged loudly).
+        // then hidden (logged loudly).
         ({ visible, reason } = await window.LetterLadderAuth.leaderboardVisibilityFor(user, displayName));
       }
       // One entry per player per puzzle: the first solve of the day is the

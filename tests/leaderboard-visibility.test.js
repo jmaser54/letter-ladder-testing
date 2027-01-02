@@ -17,8 +17,8 @@ function lsFor({ account = true, timer = 'timed' } = {}){
 const realUser = { uid: UID, isAnonymous: false, email: 'jeff_test@players.letterladder.io' };
 const playersDoc = extra => ({ [`players/${UID}`]: { username: NAME, usernameLower: 'jeff_test', createdAt: 1788844940627, authEmail: 'jeff_test@players.letterladder.io', ...extra } });
 
-async function open(browser, base, { docs = {}, user = realUser, ls = lsFor(), failReadPaths, readDelayMs, device = false } = {}){
-  const { ctx, page } = await newPage(browser, { fake: { user, docs, failReadPaths, readDelayMs }, localStorage: ls, mobile: device, now: NOW });
+async function open(browser, base, { docs = {}, user = realUser, ls = lsFor(), failReadPaths, readDelayMs, accounts, device = false } = {}){
+  const { ctx, page } = await newPage(browser, { fake: { user, docs, failReadPaths, readDelayMs, accounts }, localStorage: ls, mobile: device, now: NOW });
   const logs = []; page.on('console', m => { if(/\[leaderboard\]/.test(m.text())) logs.push(`${m.type()}: ${m.text()}`); });
   return { ctx, page, logs };
 }
@@ -46,6 +46,12 @@ async function profileToggle(page, base){
   return page.$eval('#leaderboard-vis-toggle', t => ({ pressed: t.getAttribute('aria-pressed'), disabled: t.disabled, error: (document.getElementById('leaderboard-vis-error') || {}).textContent || null }));
 }
 
+const SEEN = `letterladder:leaderboardVisible:${UID}`, CHECKED = `letterladder:leaderboardRepairChecked:${UID}`;
+const seenLs = seen => ({ ...lsFor(), ...(seen === null ? {} : { [SEEN]: seen }) });
+// An earlier result, hidden.
+const OLD_ID = `leaderboardEntries/${UID}_2026-10-28_easy`;
+const OLD = { [OLD_ID]: { date: '2026-10-28', tier: 'easy', timeMs: 30000, hintsUsed: 0, uid: UID, displayName: NAME, isGuest: false, visible: false, createdAt: 1 } };
+
 module.exports = run('Leaderboard visibility', [
   ['(a) real account with a MISSING players doc: solve is visible on the board, doc recreated', async ({ browser, base }) => {
     const { ctx, page, logs } = await open(browser, base, { docs: {} });
@@ -72,22 +78,62 @@ module.exports = run('Leaderboard visibility', [
     assertEqual(await boardEasy(page, base), [], 'not on the board');
     await ctx.close();
   }],
-  ['(a) players-doc read fails: one retry; then last known setting; otherwise visible with a loud error', async ({ browser, base }) => {
+  ['(a) players-doc read fails once: one retry, filed as the setting says', async ({ browser, base }) => {
     // fails once → retry succeeds
     let r = await open(browser, base, { docs: playersDoc(), failReadPaths: { [`players/${UID}`]: 2 } }); // 1 for startup, 1 for the first submit try
     await gameReady(r.page, base); await solveEasy(r.page);
     assertEqual((await db(r.page))[ENTRY].visible, true, 'retry succeeded → visible');
     await r.ctx.close();
-    // always fails, opted out earlier on this device → stays hidden
-    r = await open(browser, base, { docs: playersDoc({ leaderboardVisible: false }), failReadPaths: { [`players/${UID}`]: 99 }, ls: { ...lsFor(), [`letterladder:leaderboardVisible:${UID}`]: 'false' } });
-    await gameReady(r.page, base); await solveEasy(r.page);
-    assertEqual([(await db(r.page))[ENTRY].visible, r.logs.some(l => /^error: .*read FAILED after retry - entry written visible=false/.test(l))], [false, true], 'last known setting used');
-    await r.ctx.close();
-    // always fails, nothing known → visible + console error
-    r = await open(browser, base, { docs: playersDoc(), failReadPaths: { [`players/${UID}`]: 99 } });
-    await gameReady(r.page, base); await solveEasy(r.page);
-    assertEqual([(await db(r.page))[ENTRY].visible, r.logs.some(l => /^error: .*read FAILED after retry - entry written VISIBLE/.test(l))], [true, true], 'default visible, loudly logged');
-    await r.ctx.close();
+  }],
+  ['setting can\'t be read: new result and older hidden ones stay hidden, whatever this device saw last; next visit follows the real setting', async ({ browser, base }) => {
+    for(const seen of ['true', 'false', null]) for(const stored of [{ leaderboardVisible: false }, {}, { leaderboardVisible: true }]){
+      const what = `last seen here ${seen}, stored ${JSON.stringify(stored)}`;
+      let r = await open(browser, base, { docs: { ...playersDoc(stored), ...OLD }, failReadPaths: { [`players/${UID}`]: 99 }, ls: seenLs(seen) });
+      await gameReady(r.page, base); await solveEasy(r.page);
+      let d = await db(r.page);
+      assertEqual([d[ENTRY].visible, d[OLD_ID].visible, d[`players/${UID}`].leaderboardVisible], [false, false, stored.leaderboardVisible], `${what}: new, older, setting`);
+      assertEqual([await r.page.evaluate(k => localStorage.getItem(k), CHECKED), r.logs.some(l => /^error: .*read FAILED after retry - hidden/.test(l))], [null, true], `${what}: checked again next time, loudly logged`);
+      assertEqual(await boardEasy(r.page, base), [], `${what}: not on the board`);
+      const left = await r.page.evaluate(() => ({ ...localStorage })); d = await db(r.page); await r.ctx.close();
+      r = await open(browser, base, { docs: d, ls: left });
+      await gameReady(r.page, base); await r.page.waitForTimeout(800); d = await db(r.page);
+      const shown = stored.leaderboardVisible !== false;
+      assertEqual([d[ENTRY].visible, await boardEasy(r.page, base)], [shown, shown ? [NAME] : []], `${what}: next visit, setting read`);
+      await r.ctx.close();
+    }
+  }],
+  ['setting read: it decides, not what this device saw last (off, on, never set)', async ({ browser, base }) => {
+    for(const seen of ['true', 'false', null]) for(const [stored, shown] of [[{ leaderboardVisible: false }, false], [{ leaderboardVisible: true }, true], [{}, true]]){
+      const r = await open(browser, base, { docs: playersDoc(stored), ls: seenLs(seen) });
+      await gameReady(r.page, base); await solveEasy(r.page);
+      const what = `last seen here ${seen}, stored ${JSON.stringify(stored)}`;
+      assertEqual([(await db(r.page))[ENTRY].visible, await r.page.evaluate(k => localStorage.getItem(k), SEEN)], [shown, String(shown)], what);
+      assertEqual(await boardEasy(r.page, base), shown ? [NAME] : [], `${what}: board`);
+      await r.ctx.close();
+    }
+  }],
+  ['switched off elsewhere while this page is open, then it can\'t be read: hidden', async ({ browser, base }) => {
+    const r = await open(browser, base, { docs: playersDoc({ leaderboardVisible: true }) });
+    await gameReady(r.page, base);
+    assertEqual(await r.page.evaluate(k => localStorage.getItem(k), SEEN), 'true', 'this device saw "on"');
+    await r.page.evaluate(p => { window.__FAKE_FB.docs[p].leaderboardVisible = false; window.__FAKE_FB.failReadPaths = { [p]: 99 }; }, `players/${UID}`);
+    await solveEasy(r.page);
+    assertEqual((await db(r.page))[ENTRY].visible, false, 'entry'); await r.ctx.close();
+  }],
+  ['players doc missing, last seen off here: recreated off, by logging in, by the daily check and by the profile; nothing is shown', async ({ browser, base }) => {
+    for(const how of ['daily check', 'profile', 'login']){
+      const r = await open(browser, base, { user: how === 'login' ? null : realUser, docs: OLD, ls: how === 'login' ? { ...seenLs('false'), 'letterladder:accountUsername': NAME } : seenLs('false'), accounts: [{ uid: UID, email: realUser.email, password: 'made-up-pass-1' }] });
+      if(how === 'profile') assertEqual((await profileToggle(r.page, base)).pressed, 'false', 'toggle shows off');
+      await gameReady(r.page, base);
+      if(how === 'login'){ // the form is open: this device's sign-in had ended
+        await r.page.fill('#acct-password-field', 'made-up-pass-1'); await r.page.click('#acct-submit-btn');
+        await r.page.waitForFunction(() => localStorage.getItem('letterladder:accountUsername')); await r.page.waitForTimeout(1300); await gameReady(r.page, base);
+      }
+      await solveEasy(r.page);
+      const d = await db(r.page);
+      assertEqual([d[`players/${UID}`].username, d[`players/${UID}`].leaderboardVisible, d[ENTRY].visible, d[OLD_ID].visible], [NAME, false, false, false], how);
+      await r.ctx.close();
+    }
   }],
   ['(b) profile toggle shows exactly what the next solve is filed as (missing doc, no setting, on, off)', async ({ browser, base }) => {
     for(const [label, docs] of [['missing doc', {}], ['no setting', playersDoc()], ['on', playersDoc({ leaderboardVisible: true })], ['off', playersDoc({ leaderboardVisible: false })]]){

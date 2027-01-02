@@ -284,7 +284,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     if(visToggle && user && !user.isAnonymous){
       // Same rule as the game page (game.html leaderboardVisibilityFor):
       // visible unless players/{uid}.leaderboardVisible === false. A missing
-      // players doc is recreated first (leaderboardVisible: true), so the
+      // players doc is recreated first (leaderboardVisible: true, or false if
+      // that is what this device saw last), so the
       // toggle never shows a state that has no document behind it. If the
       // setting can't be read, the toggle is disabled - never guessed.
       const LB_PREF_KEY = `letterladder:leaderboardVisible:${user.uid}`;
@@ -296,16 +297,17 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             const snap = await getDocFromServer(playerRef);
             if(snap.exists()) return snap.data().leaderboardVisible !== false;
             const name = (localStorage.getItem('letterladder:accountUsername') || '').trim();
-            if(!name) return true; // nothing to rebuild the doc from; same default the game uses
+            const visible = localStorage.getItem(LB_PREF_KEY) !== 'false';
+            if(!name) return visible; // nothing to rebuild the doc from; same rule the game uses
             const lower = name.toLowerCase().replace(/[^a-z0-9_.-]/g, '');
             const created = Date.parse(user.metadata && user.metadata.creationTime);
             // Synthetic sign-in address only: this page doesn't have the password
             // to encrypt a real email with (that player logs in with their email).
             const signInEmail = user.email || `${lower}@players.letterladder.io`;
             await setDoc(playerRef, { username: name, usernameLower: lower, createdAt: Number.isFinite(created) ? created : Date.now(),
-              ...(isSyntheticEmail(signInEmail) ? { authEmail: signInEmail } : {}), leaderboardVisible: true }, { merge: true });
-            console.warn(`[leaderboard] players doc for "${name}" was missing - recreated with leaderboardVisible: true`);
-            return true;
+              ...(isSyntheticEmail(signInEmail) ? { authEmail: signInEmail } : {}), leaderboardVisible: visible }, { merge: true });
+            console.warn(`[leaderboard] players doc for "${name}" was missing - recreated with leaderboardVisible: ${visible}`);
+            return visible;
           }catch(e){ lastError = e; }
         }
         throw lastError;
